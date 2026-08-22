@@ -1,5 +1,13 @@
 import { z } from 'zod';
 
+/**
+ * Nullable fields use `.nullable().default(null)` instead of `.nullish()` because
+ * `exactOptionalPropertyTypes: true` rejects a zod-inferred `T | undefined` field
+ * being passed to a service function whose type declares that field as `field?: T | null`
+ * (optional but never undefined). The `.default(null)` ensures the field is always
+ * present with value `null` when omitted, avoiding the cast-free `as any` workaround.
+ */
+
 /** Money is always whole rupees, never a decimal. */
 const rupees = z.number().int().nonnegative();
 const positiveRupees = z.number().int().positive();

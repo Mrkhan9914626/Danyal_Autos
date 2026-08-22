@@ -32,6 +32,15 @@ function nowTimestamp(): string {
   return new Date().toISOString();
 }
 
+/** Remove undefined properties from object type and runtime. */
+type StripUndefined<T> = {
+  [K in keyof T]: Exclude<T[K], undefined>;
+};
+
+function stripUndefined<T extends object>(obj: T): StripUndefined<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as StripUndefined<T>;
+}
+
 export function registerIpcHandlers(context: IpcContext): void {
   const { db, paths, logger } = context;
 
@@ -50,13 +59,7 @@ export function registerIpcHandlers(context: IpcContext): void {
     });
   }
 
-  handle('stock:list', schemas.listStockSchema, (filter) => {
-    // Remove undefined values to match domain type expectations
-    const cleaned = { ...filter };
-    if (cleaned.stockStatus === undefined) delete (cleaned as any).stockStatus;
-    if (cleaned.chitStatus === undefined) delete (cleaned as any).chitStatus;
-    return listStock(db, cleaned as any);
-  });
+  handle('stock:list', schemas.listStockSchema, (filter) => listStock(db, stripUndefined(filter)));
 
   handle('stock:addBatch', schemas.addBatchSchema, ({ shared, units }) =>
     addMotorcycleBatch(db, shared, units, nowTimestamp()),
@@ -82,16 +85,9 @@ export function registerIpcHandlers(context: IpcContext): void {
     return stored;
   });
 
-  handle('sales:create', schemas.createSaleSchema, (input) => {
-    // Remove undefined values to match domain type expectations
-    const cleaned = { ...input };
-    if (cleaned.openingBaqaya === undefined) delete (cleaned as any).openingBaqaya;
-    if (cleaned.firstDueDate === undefined) delete (cleaned as any).firstDueDate;
-    if (cleaned.dueDay === undefined) delete (cleaned as any).dueDay;
-    if (cleaned.installmentAmount === undefined) delete (cleaned as any).installmentAmount;
-    if (cleaned.installmentCount === undefined) delete (cleaned as any).installmentCount;
-    return createSale(db, cleaned as any, nowTimestamp());
-  });
+  handle('sales:create', schemas.createSaleSchema, (input) =>
+    createSale(db, stripUndefined(input), nowTimestamp()),
+  );
 
   handle('sales:editInstallment', schemas.editInstallmentSchema, (patch) =>
     editMuddatInstallment(db, patch.installmentId, {

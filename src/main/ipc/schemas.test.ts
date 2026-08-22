@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   addBatchSchema,
+  createPersonSchema,
   createSaleSchema,
   recordPaymentSchema,
   searchSchema,
@@ -39,6 +40,13 @@ describe('addBatchSchema', () => {
     expect(() =>
       addBatchSchema.parse({ ...valid, units: [{ engineNo: '  ', chassisNo: 'CHS-1' }] }),
     ).toThrow();
+  });
+});
+
+describe('createPersonSchema', () => {
+  it('parses an omitted optional field as null, not undefined', () => {
+    const parsed = createPersonSchema.parse({ name: 'Ali Raza' });
+    expect(parsed.phone).toBeNull();
   });
 });
 
