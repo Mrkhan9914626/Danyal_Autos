@@ -104,7 +104,7 @@ export function createSale(
     let advanceReceiptNo: string | null = null;
     if (input.advanceAmount > 0) {
       advanceReceiptNo = nextReceiptNumber(db);
-      insertPayment(db, {
+      const advancePaymentId = insertPayment(db, {
         saleId,
         receiptNo: advanceReceiptNo,
         amount: input.advanceAmount,
@@ -114,7 +114,10 @@ export function createSale(
       });
       indexEntity(db, {
         entity: 'payment',
-        entityId: saleId,
+        // The payment's own id, never the sale's. `indexEntity` deletes by
+        // (entity, entity_id), so using saleId here would wipe the index row
+        // of whichever real payment happens to share that number.
+        entityId: advancePaymentId,
         saleId,
         label: `Receipt ${advanceReceiptNo} — Khata ${input.khataNumber}`,
         terms: [advanceReceiptNo],
