@@ -1,0 +1,86 @@
+import { z } from 'zod';
+
+/** Money is always whole rupees, never a decimal. */
+const rupees = z.number().int().nonnegative();
+const positiveRupees = z.number().int().positive();
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD date');
+const nonEmpty = z.string().trim().min(1);
+
+export const paymentMethodSchema = z.enum(['cash', 'bank', 'other']);
+export const saleTypeSchema = z.enum(['cash', 'installment', 'muddat']);
+
+export const addBatchSchema = z.object({
+  shared: z.object({
+    company: nonEmpty,
+    model: nonEmpty,
+    colour: z.string().nullable().default(null),
+    costPrice: rupees,
+    salePrice: rupees,
+    acquiredOn: isoDate,
+  }),
+  units: z
+    .array(z.object({ engineNo: nonEmpty, chassisNo: nonEmpty }))
+    .min(1, 'Add at least one motorcycle'),
+});
+
+export const listStockSchema = z.object({
+  stockStatus: z.enum(['available', 'sold']).optional(),
+  chitStatus: z.enum(['pending', 'received']).optional(),
+});
+
+export const receiveChitSchema = z.object({ motorcycleId: z.number().int().positive() });
+
+export const createPersonSchema = z.object({
+  name: nonEmpty,
+  phone: z.string().nullable().default(null),
+  address: z.string().nullable().default(null),
+  cnic: z.string().nullable().default(null),
+  notes: z.string().nullable().default(null),
+});
+
+export const personIdSchema = z.object({ personId: z.number().int().positive() });
+
+export const attachImageSchema = z.object({
+  personId: z.number().int().positive(),
+  /** Raw file bytes from Browse, drag-drop or paste. */
+  bytes: z.instanceof(Uint8Array),
+});
+
+export const createSaleSchema = z.object({
+  khataNumber: nonEmpty,
+  type: saleTypeSchema,
+  motorcycleId: z.number().int().positive(),
+  customerId: z.number().int().positive(),
+  guarantorId: z.number().int().positive().nullable().default(null),
+  salePrice: positiveRupees,
+  advanceAmount: rupees,
+  saleDate: isoDate,
+  method: paymentMethodSchema,
+  notes: z.string().nullable().default(null),
+  openingBaqaya: rupees.optional(),
+  firstDueDate: isoDate.optional(),
+  dueDay: z.number().int().min(1).max(31).optional(),
+  installmentAmount: positiveRupees.optional(),
+  installmentCount: z.number().int().positive().optional(),
+});
+
+export const editInstallmentSchema = z.object({
+  installmentId: z.number().int().positive(),
+  dueDate: isoDate,
+  amount: positiveRupees,
+});
+
+export const recordPaymentSchema = z.object({
+  saleId: z.number().int().positive(),
+  amount: positiveRupees,
+  method: paymentMethodSchema,
+  notes: z.string().nullable().default(null),
+});
+
+export const saleIdSchema = z.object({ saleId: z.number().int().positive() });
+
+export const searchSchema = z.object({ query: z.string() });
+
+export const setSettingSchema = z.object({ key: nonEmpty, value: z.string() });
+
+export const printReceiptSchema = z.object({ paymentId: z.number().int().positive() });

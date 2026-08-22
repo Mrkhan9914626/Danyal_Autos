@@ -1,0 +1,117 @@
+import { describe, it, expect } from 'vitest';
+import {
+  addBatchSchema,
+  createSaleSchema,
+  recordPaymentSchema,
+  searchSchema,
+} from './schemas';
+
+describe('addBatchSchema', () => {
+  const valid = {
+    shared: {
+      company: 'Honda', model: 'CD70', colour: 'Red',
+      costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+    },
+    units: [{ engineNo: 'ENG-1', chassisNo: 'CHS-1' }],
+  };
+
+  it('accepts a valid batch', () => {
+    expect(addBatchSchema.parse(valid).units).toHaveLength(1);
+  });
+
+  it('rejects an empty unit list', () => {
+    expect(() => addBatchSchema.parse({ ...valid, units: [] })).toThrow();
+  });
+
+  it('rejects a fractional price', () => {
+    expect(() =>
+      addBatchSchema.parse({ ...valid, shared: { ...valid.shared, costPrice: 150000.5 } }),
+    ).toThrow();
+  });
+
+  it('rejects a malformed acquired date', () => {
+    expect(() =>
+      addBatchSchema.parse({ ...valid, shared: { ...valid.shared, acquiredOn: '01/08/2026' } }),
+    ).toThrow();
+  });
+
+  it('rejects a blank engine number', () => {
+    expect(() =>
+      addBatchSchema.parse({ ...valid, units: [{ engineNo: '  ', chassisNo: 'CHS-1' }] }),
+    ).toThrow();
+  });
+});
+
+describe('createSaleSchema', () => {
+  const base = {
+    khataNumber: '1042',
+    type: 'installment',
+    motorcycleId: 1,
+    customerId: 1,
+    salePrice: 185000,
+    advanceAmount: 40000,
+    saleDate: '2026-08-05',
+    method: 'cash',
+    firstDueDate: '2026-09-05',
+    dueDay: 5,
+    installmentAmount: 8500,
+  };
+
+  it('accepts a valid installment sale', () => {
+    expect(createSaleSchema.parse(base).khataNumber).toBe('1042');
+  });
+
+  it('rejects an unknown sale type', () => {
+    expect(() => createSaleSchema.parse({ ...base, type: 'lease' })).toThrow();
+  });
+
+  it('rejects an unknown payment method', () => {
+    expect(() => createSaleSchema.parse({ ...base, method: 'crypto' })).toThrow();
+  });
+
+  it('rejects a blank khata number', () => {
+    expect(() => createSaleSchema.parse({ ...base, khataNumber: '' })).toThrow();
+  });
+
+  it('rejects a due day outside 1-31', () => {
+    expect(() => createSaleSchema.parse({ ...base, dueDay: 32 })).toThrow();
+  });
+
+  it('accepts a cash sale with no schedule fields', () => {
+    const cash = {
+      khataNumber: '1050', type: 'cash', motorcycleId: 1, customerId: 1,
+      salePrice: 185000, advanceAmount: 185000, saleDate: '2026-08-05', method: 'cash',
+    };
+    expect(createSaleSchema.parse(cash).type).toBe('cash');
+  });
+});
+
+describe('recordPaymentSchema', () => {
+  const valid = { saleId: 1, amount: 8500, method: 'cash', notes: null };
+
+  it('accepts a valid payment', () => {
+    expect(recordPaymentSchema.parse(valid).amount).toBe(8500);
+  });
+
+  it('rejects a zero amount', () => {
+    expect(() => recordPaymentSchema.parse({ ...valid, amount: 0 })).toThrow();
+  });
+
+  it('rejects a negative amount', () => {
+    expect(() => recordPaymentSchema.parse({ ...valid, amount: -100 })).toThrow();
+  });
+
+  it('rejects a fractional amount', () => {
+    expect(() => recordPaymentSchema.parse({ ...valid, amount: 8500.75 })).toThrow();
+  });
+});
+
+describe('searchSchema', () => {
+  it('accepts a query', () => {
+    expect(searchSchema.parse({ query: 'Ali' }).query).toBe('Ali');
+  });
+
+  it('rejects a missing query', () => {
+    expect(() => searchSchema.parse({})).toThrow();
+  });
+});
