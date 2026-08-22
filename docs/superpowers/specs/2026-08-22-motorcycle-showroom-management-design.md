@@ -23,7 +23,9 @@ Decisions taken during design:
 | Access control | None | Single trusted user on one PC. |
 | Printing | In scope | Payment receipts and sale contracts. |
 | Importing existing records | In scope | Phase 4, ahead of go-live. |
+| Customer photos and CNIC images | **Deferred** | The showroom is not collecting images for now. CNIC *numbers* are still recorded. See §11. |
 | Backup destination | Google Drive for Desktop sync folder | Zero authentication code; Google's own client handles upload retry and offline queueing. |
+| Backup trigger | Manual button, plus automatically on app close | The owner can back up at any moment; the automatic one is a safety net for when they forget. |
 
 ---
 
@@ -47,7 +49,6 @@ business logic and issues no SQL; it calls the main process over a typed IPC bri
 │   domain/       pure functions; zero I/O              │
 │   repositories/ one per aggregate; sole caller of db/ │
 │   db/           schema, migrations, the only SQL      │
-│   files/        CNIC and profile images on disk       │
 │   printing/     HTML template → Chromium print        │
 │   backup/       snapshot / restore                    │
 └──────────────────────────────────────────────────────┘
@@ -67,8 +68,6 @@ business logic and issues no SQL; it calls the main process over a typed IPC bri
   extensions, calls). Accepts and returns domain objects. The only module permitted to call `db/`.
 - **`db/`** — schema definition, versioned migrations, connection management. The only module
   containing SQL.
-- **`files/`** — image storage under an app-data directory, organised per person. Stores relative
-  paths in the database, never absolute ones, so a restored backup works on a different PC.
 - **`printing/`** — renders an HTML template with data and prints it via a hidden `BrowserWindow`.
 - **`backup/`** — snapshot creation and restore.
 
@@ -102,9 +101,9 @@ into a separate monthly table that could drift from the ledger.
 people                       motorcycles
  ├ name, phone, address       ├ company, model, colour
  ├ cnic                       ├ engine_no  (unique)
- ├ photo_path                 ├ chassis_no (unique)
- ├ cnic_front_path            ├ cost_price, sale_price
- └ cnic_back_path             ├ stock_status: available | sold
+ └ notes                      ├ chassis_no (unique)
+        │                     ├ cost_price, sale_price
+        │                     ├ stock_status: available | sold
         │                     ├ chit_status:  pending   | received
         │                     └ acquired_on
         └───────┬─────────────────────┘
@@ -305,7 +304,7 @@ money collected before the system existed and would otherwise inflate the first 
 | --- | --- | --- |
 | Dashboard | §10 | Expected profit, capital tied up, daily and monthly collections, monthly history |
 | Stock | §2, §3 | Inventory list and filters, batch entry, chit-pending view |
-| New Sale | §1, §4 | Cash / installment / Muddat; customer and guarantor capture with images |
+| New Sale | §1, §4 | Cash / installment / Muddat; customer and guarantor details |
 | Account | §1, §9 | One sale in full: schedule, payments, person, motorcycle, history |
 | Record Payment | §8 | Fast payment entry; prints the receipt |
 | Collections | §6, §7 | Defaulters, due soon, extensions, call log, dismissals |
@@ -337,8 +336,8 @@ Two templates in scope:
 
 - **Payment receipt** — showroom header, receipt number, date and time, customer, khata number,
   amount received, remaining baqaya. Printed from Record Payment.
-- **Sale contract** — motorcycle details, customer and guarantor details with CNIC images, sale
-  price, advance, baqaya, and the full payment schedule. Printed from the Account screen.
+- **Sale contract** — motorcycle details, customer and guarantor details including CNIC numbers,
+  sale price, advance, baqaya, and the full payment schedule. Printed from the Account screen.
 
 Receipt numbers come from a counter and prefix held in Settings, and are assigned **inside the
 same database transaction that saves the payment**. Two payments therefore cannot share a number,
@@ -365,8 +364,9 @@ rejected in full rather than partially applied.
 
 ### 6.3 Backup
 
-A snapshot is a zip containing the SQLite database and the image directories, named by timestamp.
-It is produced using SQLite's own backup mechanism, so the copy is never captured mid-write.
+Because the system stores no images, a backup is one thing only: the SQLite database. A snapshot
+is therefore a single timestamped zip of a few megabytes, produced using SQLite's own backup
+mechanism so the copy is never captured mid-write.
 
 The destination is a folder chosen in Settings, expected to be the **Google Drive for Desktop**
 sync folder on the showroom PC (for example `C:\Users\<user>\My Drive\ShowroomBackup\`). Google
@@ -375,19 +375,28 @@ written to that folder and queues uploads while offline. The application writes 
 folder and nothing more — it holds no Google credentials, performs no network calls, and needs no
 retry logic of its own.
 
-Snapshots are written automatically when the app closes and on demand from a Settings button. The
-most recent ten are retained and older ones pruned.
+**Two triggers:**
 
-Pruning has a consequence worth stating plainly: because the destination is a sync folder,
-deleting an old snapshot there also removes it from Google Drive. The retained count is therefore
-the showroom's actual backup history, and it is configurable in Settings for that reason. The app
-never prunes a snapshot it did not itself create.
+- **The Backup button**, prominent in Settings, run by the owner whenever they want. It reports
+  plainly when it finishes: the file written, its size, and the time.
+- **Automatically on app close**, as a safety net for the times nobody remembers to press it.
 
-Restore is initiated from Settings: choose a snapshot, confirm, and the app replaces its data
-directory and restarts. The current data is itself snapshotted immediately beforehand.
+Snapshots being a few megabytes each makes retention effectively free, so the default is to keep
+the most recent **sixty** — roughly two months of daily use — with older ones pruned. The count is
+configurable in Settings.
 
-Settings displays the timestamp of the last snapshot written and warns if it exceeds seven days,
-which is the app's only available signal that backups may have stopped.
+One consequence of a sync folder is worth stating plainly: deleting an old snapshot there also
+removes it from Google Drive, so the retained count is the showroom's actual recovery history
+rather than local housekeeping. Sixty small files is cheap enough that this should never bind. The
+app never prunes a file it did not itself create.
+
+Restore is initiated from Settings: choose a snapshot, confirm, and the app replaces its database
+and restarts. The current database is snapshotted immediately beforehand, so a restore chosen by
+mistake is itself reversible.
+
+Settings displays the timestamp of the last snapshot written and warns if it exceeds seven days.
+That is the app's only available signal that backups may have stopped — it can confirm it wrote
+the file, but not that Google uploaded it.
 
 ---
 
@@ -399,8 +408,6 @@ which is the app's only available signal that backups may have stopped.
   domain code runs. Invalid input never reaches the rules.
 - **Constraints in the database.** Uniqueness for khata, engine, chassis and receipt numbers is a
   database constraint. Duplicates are impossible rather than merely guarded against.
-- **Images.** Files are written to disk before their path is saved. An orphaned file is harmless.
-  A missing file renders a placeholder rather than failing the screen.
 - **Unexpected failures.** Written to a rotating log file in the app-data directory and surfaced
   as a readable message including the log's location. No blank window, no silent failure.
 - **Migrations.** Run on startup inside a transaction. A snapshot is taken before any migration.
@@ -460,3 +467,23 @@ Recorded so they can be checked against the showroom rather than discovered late
    showroom, before go-live.
 6. One person operates the PC. No login, and every figure including cost prices and profit is
    visible to whoever is sitting at it.
+
+---
+
+## 11. Deferred scope
+
+**Customer and guarantor images — deferred, not dropped.**
+
+PRD §1 requires a profile photograph and CNIC front and back images for each customer and
+guarantor. The showroom does not want to collect images for now, so none of it is built: no image
+capture, no image storage, no `files/` module, and no image columns on `people`. CNIC *numbers*
+are still recorded and searchable, as are name, phone and address.
+
+No unused columns are added in anticipation. When images are wanted, the work is a schema
+migration adding the paths, a `files/` module, capture controls on the person form, and a change
+to how backup works — because at that point a backup is no longer just the database, and the
+size question examined during design becomes live again. The migration system exists from Phase 1
+precisely so this kind of change is routine.
+
+This is the one place the system knowingly falls short of the PRD, and it is recorded here so it
+is a decision on the record rather than an omission discovered later.
