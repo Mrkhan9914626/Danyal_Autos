@@ -1,0 +1,3100 @@
+# Motorcycle Showroom Management System — Phase 1 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Build the working spine of the showroom system — stock, people, all three sale types, generated installment schedules, payment recording with allocation, the account view, universal search, and printed receipts.
+
+**Architecture:** An offline Electron desktop app for a single Windows PC. The renderer (React) holds no business logic and issues no SQL; it calls the main process over a typed IPC bridge. Inside main, every business rule lives in `domain/` as pure functions with no I/O, `repositories/` are the only callers of `db/`, and `db/` is the only module containing SQL. Account status is never stored — it is derived at read time from schedule rows, payments and allocations.
+
+**Tech Stack:** Electron, React 18, TypeScript, Vite, `better-sqlite3`, zod, sharp (image normalisation), Vitest, `@testing-library/react`, electron-builder.
+
+**Spec:** `docs/superpowers/specs/2026-08-22-motorcycle-showroom-management-design.md`
+
+## Global Constraints
+
+Every task's requirements implicitly include this section.
+
+- **Money is integer rupees.** No decimal or floating-point columns, values or arithmetic anywhere. Use `Math.floor` / `Math.round` deliberately, never implicit coercion.
+- **Dates are `YYYY-MM-DD` text. Timestamps are ISO 8601.** `paid_at` carries both date and time.
+- **`domain/` is pure.** No database access, no file access, no `Date.now()`, no `new Date()` without an argument. The current date is always passed in as an `IsoDate` argument.
+- **`repositories/` are the only callers of `db/`. `db/` is the only module containing SQL.** Services never write SQL; the renderer never sees it.
+- **Every write is one all-or-nothing SQLite transaction** — a payment, its allocations, its receipt number and its search index rows either all commit or none do.
+- **Uniqueness is a database constraint**, not a UI check, on: `khata_number`, `engine_no`, `chassis_no`, `receipt_no`.
+- **Exactly four installment statuses:** `paid` · `partial` · `due` · `overdue`. No others appear anywhere.
+- **Payment `kind`:** `advance` · `installment` · `opening_balance`. **Payment `method`:** `cash` · `bank` · `other`.
+- **UI is English, left-to-right.** These Urdu domain terms appear verbatim in the interface: **Khata Number**, **Baqaya Raqam**, **Muddat Plan**.
+- **Defaulter threshold defaults to `2`**, held in Settings.
+- **Vitest is the test runner.** Tests are co-located as `*.test.ts` beside the file they cover.
+- **Node 20 LTS or later.**
+
+---
+
+## File Structure
+
+```
+package.json · tsconfig.json · vite.config.ts · vitest.config.ts · electron-builder.yml
+
+src/main/
+  index.ts                    app bootstrap, BrowserWindow, lifecycle
+  logger.ts                   rotating log file in app-data
+  preload.ts                  contextBridge surface
+  db/
+    connection.ts             open database, pragmas, app-data paths
+    migrations/index.ts       versioned migration runner
+    migrations/001_initial.ts schema
+  domain/
+    types.ts                  shared domain types and unions
+    money.ts                  integer-rupee helpers
+    dates.ts                  ISO dates, month arithmetic with clamping
+    schedule.ts               generateScheduleByAmount / ByCount
+    allocation.ts             allocatePayment
+    account.ts                deriveAccount — status, missed count, outstanding
+  repositories/
+    people.ts · motorcycles.ts · sales.ts · installments.ts
+    payments.ts · settings.ts · searchIndex.ts
+  services/
+    people.ts · stock.ts · sales.ts · payments.ts · search.ts · settings.ts
+  files/images.ts             normalise and store CNIC front images
+  printing/receipt.ts         render + print payment receipt
+  ipc/schemas.ts              zod payload schemas
+  ipc/index.ts                channel registration
+
+src/renderer/
+  main.tsx · App.tsx · ipc.ts (typed client)
+  components/  Money.tsx · StatusPill.tsx · ImageDrop.tsx
+  screens/     Stock.tsx · NewSale.tsx · Account.tsx
+               RecordPayment.tsx · Search.tsx · Settings.tsx
+```
+
+Each domain file holds one rule family and is tested exhaustively without a database. Repositories map one aggregate each. Services own transactions. Screens are thin.
+
+---
+
+## Task 1: Project scaffold and money primitives
+
+**Files:**
+- Create: `package.json`, `tsconfig.json`, `vitest.config.ts`, `src/main/domain/money.ts`
+- Test: `src/main/domain/money.test.ts`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: `toRupees(value: unknown): number`, `formatRupees(n: number): string`, `sumRupees(ns: number[]): number` from `src/main/domain/money.ts`.
+
+- [ ] **Step 1: Initialise the project**
+
+```bash
+cd D:/Danyal_Bacha
+npm init -y
+npm install --save-dev typescript vitest @types/node
+npx tsc --init --target ES2022 --module ESNext --moduleResolution bundler --strict --skipLibCheck --outDir dist
+```
+
+- [ ] **Step 2: Add the Vitest config**
+
+Create `vitest.config.ts`:
+
+```ts
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+  },
+});
+```
+
+Add to `package.json` scripts:
+
+```json
+"scripts": {
+  "test": "vitest run",
+  "test:watch": "vitest"
+}
+```
+
+- [ ] **Step 3: Write the failing test**
+
+Create `src/main/domain/money.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import { toRupees, formatRupees, sumRupees } from './money';
+
+describe('toRupees', () => {
+  it('accepts a whole number', () => {
+    expect(toRupees(8500)).toBe(8500);
+  });
+
+  it('accepts a numeric string', () => {
+    expect(toRupees('8500')).toBe(8500);
+  });
+
+  it('strips comma separators typed by staff', () => {
+    expect(toRupees('145,000')).toBe(145000);
+  });
+
+  it('rejects a fractional value rather than silently rounding', () => {
+    expect(() => toRupees(8500.5)).toThrow('must be a whole number of rupees');
+  });
+
+  it('rejects a negative value', () => {
+    expect(() => toRupees(-1)).toThrow('cannot be negative');
+  });
+
+  it('rejects text that is not a number', () => {
+    expect(() => toRupees('abc')).toThrow('is not a number');
+  });
+});
+
+describe('formatRupees', () => {
+  it('groups thousands', () => {
+    expect(formatRupees(145000)).toBe('145,000');
+  });
+
+  it('leaves small numbers alone', () => {
+    expect(formatRupees(500)).toBe('500');
+  });
+
+  it('formats zero', () => {
+    expect(formatRupees(0)).toBe('0');
+  });
+});
+
+describe('sumRupees', () => {
+  it('adds a list', () => {
+    expect(sumRupees([8500, 8500, 5500])).toBe(22500);
+  });
+
+  it('returns zero for an empty list', () => {
+    expect(sumRupees([])).toBe(0);
+  });
+});
+```
+
+- [ ] **Step 4: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/domain/money.test.ts`
+Expected: FAIL — cannot resolve `./money`.
+
+- [ ] **Step 5: Write the minimal implementation**
+
+Create `src/main/domain/money.ts`:
+
+```ts
+/**
+ * Money is integer rupees everywhere in this system. No floats, no decimals.
+ * Balances must reconcile exactly against a paper ledger.
+ */
+
+export function toRupees(value: unknown): number {
+  const raw = typeof value === 'string' ? value.replace(/,/g, '').trim() : value;
+  const n = Number(raw);
+
+  if (raw === '' || raw === null || raw === undefined || Number.isNaN(n)) {
+    throw new Error(`Amount "${String(value)}" is not a number`);
+  }
+  if (!Number.isInteger(n)) {
+    throw new Error(`Amount ${n} must be a whole number of rupees`);
+  }
+  if (n < 0) {
+    throw new Error(`Amount ${n} cannot be negative`);
+  }
+  return n;
+}
+
+export function formatRupees(n: number): string {
+  return n.toLocaleString('en-PK');
+}
+
+export function sumRupees(ns: number[]): number {
+  return ns.reduce((total, n) => total + n, 0);
+}
+```
+
+- [ ] **Step 6: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/domain/money.test.ts`
+Expected: PASS — 11 tests.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add package.json package-lock.json tsconfig.json vitest.config.ts src/main/domain/money.ts src/main/domain/money.test.ts
+git commit -m "feat: project scaffold and integer-rupee money primitives"
+```
+
+---
+
+## Task 2: Date primitives with month-end clamping
+
+**Files:**
+- Create: `src/main/domain/types.ts`, `src/main/domain/dates.ts`
+- Test: `src/main/domain/dates.test.ts`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: type `IsoDate = string` and `IsoTimestamp = string` from `src/main/domain/types.ts`; `parseIsoDate(d: IsoDate): {y:number;m:number;d:number}`, `formatIsoDate(y:number,m:number,d:number): IsoDate`, `daysInMonth(y:number,m:number): number`, `addMonthsClamped(from: IsoDate, months: number): IsoDate`, `monthlyDueDates(first: IsoDate, count: number): IsoDate[]`, `isOnOrBefore(a: IsoDate, b: IsoDate): boolean` from `src/main/domain/dates.ts`.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/main/domain/dates.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import {
+  parseIsoDate,
+  formatIsoDate,
+  daysInMonth,
+  addMonthsClamped,
+  monthlyDueDates,
+  isOnOrBefore,
+} from './dates';
+
+describe('parseIsoDate', () => {
+  it('splits a valid date', () => {
+    expect(parseIsoDate('2026-08-22')).toEqual({ y: 2026, m: 8, d: 22 });
+  });
+
+  it('rejects a malformed date', () => {
+    expect(() => parseIsoDate('22/08/2026')).toThrow('not a YYYY-MM-DD date');
+  });
+
+  it('rejects an impossible day', () => {
+    expect(() => parseIsoDate('2026-02-30')).toThrow('not a real date');
+  });
+});
+
+describe('formatIsoDate', () => {
+  it('pads month and day', () => {
+    expect(formatIsoDate(2026, 3, 5)).toBe('2026-03-05');
+  });
+});
+
+describe('daysInMonth', () => {
+  it('knows a 31-day month', () => {
+    expect(daysInMonth(2026, 1)).toBe(31);
+  });
+
+  it('knows a 30-day month', () => {
+    expect(daysInMonth(2026, 6)).toBe(30);
+  });
+
+  it('knows February in a common year', () => {
+    expect(daysInMonth(2026, 2)).toBe(28);
+  });
+
+  it('knows February in a leap year', () => {
+    expect(daysInMonth(2028, 2)).toBe(29);
+  });
+});
+
+describe('addMonthsClamped', () => {
+  it('adds a month normally', () => {
+    expect(addMonthsClamped('2026-01-05', 1)).toBe('2026-02-05');
+  });
+
+  it('clamps day 31 into a 28-day February', () => {
+    expect(addMonthsClamped('2026-01-31', 1)).toBe('2026-02-28');
+  });
+
+  it('clamps day 31 into a 30-day June', () => {
+    expect(addMonthsClamped('2026-05-31', 1)).toBe('2026-06-30');
+  });
+
+  it('rolls over the year boundary', () => {
+    expect(addMonthsClamped('2026-11-15', 3)).toBe('2027-02-15');
+  });
+
+  it('adds zero months', () => {
+    expect(addMonthsClamped('2026-08-22', 0)).toBe('2026-08-22');
+  });
+});
+
+describe('monthlyDueDates', () => {
+  it('produces one date per installment', () => {
+    expect(monthlyDueDates('2026-09-05', 3)).toEqual([
+      '2026-09-05',
+      '2026-10-05',
+      '2026-11-05',
+    ]);
+  });
+
+  it('measures every date from the original day, not the previous clamped one', () => {
+    // Jan 31 -> Feb 28 -> Mar 31, NOT Feb 28 -> Mar 28.
+    expect(monthlyDueDates('2026-01-31', 3)).toEqual([
+      '2026-01-31',
+      '2026-02-28',
+      '2026-03-31',
+    ]);
+  });
+
+  it('returns an empty list for zero installments', () => {
+    expect(monthlyDueDates('2026-09-05', 0)).toEqual([]);
+  });
+});
+
+describe('isOnOrBefore', () => {
+  it('is true for an earlier date', () => {
+    expect(isOnOrBefore('2026-08-01', '2026-08-22')).toBe(true);
+  });
+
+  it('is true for the same date', () => {
+    expect(isOnOrBefore('2026-08-22', '2026-08-22')).toBe(true);
+  });
+
+  it('is false for a later date', () => {
+    expect(isOnOrBefore('2026-09-01', '2026-08-22')).toBe(false);
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/domain/dates.test.ts`
+Expected: FAIL — cannot resolve `./dates`.
+
+- [ ] **Step 3: Write the domain types**
+
+Create `src/main/domain/types.ts`:
+
+```ts
+/** A calendar date, always `YYYY-MM-DD`. */
+export type IsoDate = string;
+
+/** A point in time, always ISO 8601, e.g. `2026-08-22T18:40:12.000Z`. */
+export type IsoTimestamp = string;
+
+export type SaleType = 'cash' | 'installment' | 'muddat';
+export type PaymentKind = 'advance' | 'installment' | 'opening_balance';
+export type PaymentMethod = 'cash' | 'bank' | 'other';
+export type InstallmentStatus = 'paid' | 'partial' | 'due' | 'overdue';
+export type StockStatus = 'available' | 'sold';
+export type ChitStatus = 'pending' | 'received';
+```
+
+- [ ] **Step 4: Write the minimal implementation**
+
+Create `src/main/domain/dates.ts`:
+
+```ts
+import type { IsoDate } from './types';
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function parseIsoDate(d: IsoDate): { y: number; m: number; d: number } {
+  const match = ISO_DATE.exec(d);
+  if (!match) {
+    throw new Error(`"${d}" is not a YYYY-MM-DD date`);
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const day = Number(match[3]);
+
+  if (m < 1 || m > 12 || day < 1 || day > daysInMonth(y, m)) {
+    throw new Error(`"${d}" is not a real date`);
+  }
+  return { y, m, d: day };
+}
+
+export function formatIsoDate(y: number, m: number, d: number): IsoDate {
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+export function daysInMonth(y: number, m: number): number {
+  // Day 0 of the next month is the last day of this one.
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+export function addMonthsClamped(from: IsoDate, months: number): IsoDate {
+  const { y, m, d } = parseIsoDate(from);
+  const zeroBased = m - 1 + months;
+  const targetYear = y + Math.floor(zeroBased / 12);
+  const targetMonth = ((zeroBased % 12) + 12) % 12 + 1;
+  const clampedDay = Math.min(d, daysInMonth(targetYear, targetMonth));
+  return formatIsoDate(targetYear, targetMonth, clampedDay);
+}
+
+/**
+ * Every date is measured from `first`, never from the previously clamped date.
+ * Otherwise a 31st that clamps to Feb 28 would stay on the 28th forever.
+ */
+export function monthlyDueDates(first: IsoDate, count: number): IsoDate[] {
+  const dates: IsoDate[] = [];
+  for (let i = 0; i < count; i += 1) {
+    dates.push(addMonthsClamped(first, i));
+  }
+  return dates;
+}
+
+export function isOnOrBefore(a: IsoDate, b: IsoDate): boolean {
+  return a <= b; // ISO dates sort lexicographically.
+}
+```
+
+- [ ] **Step 5: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/domain/dates.test.ts`
+Expected: PASS — 18 tests.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/main/domain/types.ts src/main/domain/dates.ts src/main/domain/dates.test.ts
+git commit -m "feat: ISO date helpers with month-end clamping"
+```
+
+---
+
+## Task 3: Schedule generation
+
+**Files:**
+- Create: `src/main/domain/schedule.ts`
+- Test: `src/main/domain/schedule.test.ts`
+
+**Interfaces:**
+- Consumes: `IsoDate` from `domain/types`; `monthlyDueDates` from `domain/dates`.
+- Produces: `interface ScheduleRow { number: number; dueDate: IsoDate; amount: number }`, `generateScheduleByAmount(baqaya: number, installmentAmount: number, firstDueDate: IsoDate): ScheduleRow[]`, `generateScheduleByCount(baqaya: number, count: number, firstDueDate: IsoDate): ScheduleRow[]` from `src/main/domain/schedule.ts`.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/main/domain/schedule.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import { generateScheduleByAmount, generateScheduleByCount } from './schedule';
+import { sumRupees } from './money';
+
+describe('generateScheduleByAmount', () => {
+  it('produces whole installments plus a smaller final row for the remainder', () => {
+    const rows = generateScheduleByAmount(145000, 8500, '2026-09-05');
+    expect(rows).toHaveLength(18);
+    expect(rows[0]).toEqual({ number: 1, dueDate: '2026-09-05', amount: 8500 });
+    expect(rows[16]).toEqual({ number: 17, dueDate: '2028-01-05', amount: 8500 });
+    expect(rows[17]).toEqual({ number: 18, dueDate: '2028-02-05', amount: 5500 });
+  });
+
+  it('always sums to the baqaya', () => {
+    const rows = generateScheduleByAmount(145000, 8500, '2026-09-05');
+    expect(sumRupees(rows.map((r) => r.amount))).toBe(145000);
+  });
+
+  it('produces no remainder row when the amount divides exactly', () => {
+    const rows = generateScheduleByAmount(85000, 8500, '2026-09-05');
+    expect(rows).toHaveLength(10);
+    expect(rows.every((r) => r.amount === 8500)).toBe(true);
+  });
+
+  it('produces a single row when the installment exceeds the baqaya', () => {
+    const rows = generateScheduleByAmount(5000, 8500, '2026-09-05');
+    expect(rows).toEqual([{ number: 1, dueDate: '2026-09-05', amount: 5000 }]);
+  });
+
+  it('clamps due dates in short months', () => {
+    const rows = generateScheduleByAmount(30000, 10000, '2026-01-31');
+    expect(rows.map((r) => r.dueDate)).toEqual([
+      '2026-01-31',
+      '2026-02-28',
+      '2026-03-31',
+    ]);
+  });
+
+  it('rejects a zero installment amount', () => {
+    expect(() => generateScheduleByAmount(145000, 0, '2026-09-05')).toThrow(
+      'Installment amount must be at least 1 rupee',
+    );
+  });
+
+  it('rejects a zero baqaya', () => {
+    expect(() => generateScheduleByAmount(0, 8500, '2026-09-05')).toThrow(
+      'Baqaya Raqam must be at least 1 rupee',
+    );
+  });
+});
+
+describe('generateScheduleByCount', () => {
+  it('spreads the baqaya with the final row absorbing the difference', () => {
+    const rows = generateScheduleByCount(145000, 18, '2026-09-05');
+    expect(rows).toHaveLength(18);
+    expect(rows[0].amount).toBe(8055);
+    expect(rows[16].amount).toBe(8055);
+    expect(rows[17].amount).toBe(8065);
+  });
+
+  it('always sums to the baqaya', () => {
+    const rows = generateScheduleByCount(145000, 18, '2026-09-05');
+    expect(sumRupees(rows.map((r) => r.amount))).toBe(145000);
+  });
+
+  it('never produces a negative final row', () => {
+    // floor(10/9) = 1, so eight rows of 1 and a final row of 2.
+    const rows = generateScheduleByCount(10, 9, '2026-09-05');
+    expect(rows).toHaveLength(9);
+    expect(rows[8].amount).toBe(2);
+    expect(rows.every((r) => r.amount > 0)).toBe(true);
+  });
+
+  it('produces one row for a count of one', () => {
+    const rows = generateScheduleByCount(145000, 1, '2026-09-05');
+    expect(rows).toEqual([{ number: 1, dueDate: '2026-09-05', amount: 145000 }]);
+  });
+
+  it('rejects a count larger than the baqaya', () => {
+    expect(() => generateScheduleByCount(10, 11, '2026-09-05')).toThrow(
+      'Cannot split 10 rupees into 11 installments',
+    );
+  });
+
+  it('rejects a zero count', () => {
+    expect(() => generateScheduleByCount(145000, 0, '2026-09-05')).toThrow(
+      'Installment count must be at least 1',
+    );
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/domain/schedule.test.ts`
+Expected: FAIL — cannot resolve `./schedule`.
+
+- [ ] **Step 3: Write the minimal implementation**
+
+Create `src/main/domain/schedule.ts`:
+
+```ts
+import type { IsoDate } from './types';
+import { monthlyDueDates } from './dates';
+
+export interface ScheduleRow {
+  number: number;
+  dueDate: IsoDate;
+  amount: number;
+}
+
+function assertBaqaya(baqaya: number): void {
+  if (!Number.isInteger(baqaya) || baqaya < 1) {
+    throw new Error('Baqaya Raqam must be at least 1 rupee');
+  }
+}
+
+function withDates(amounts: number[], firstDueDate: IsoDate): ScheduleRow[] {
+  const dates = monthlyDueDates(firstDueDate, amounts.length);
+  return amounts.map((amount, i) => ({
+    number: i + 1,
+    dueDate: dates[i],
+    amount,
+  }));
+}
+
+/**
+ * Seventeen rows of 8,500 plus a final row of 5,500 for a baqaya of 145,000.
+ * The showroom agrees a monthly figure; the remainder lands at the end.
+ */
+export function generateScheduleByAmount(
+  baqaya: number,
+  installmentAmount: number,
+  firstDueDate: IsoDate,
+): ScheduleRow[] {
+  assertBaqaya(baqaya);
+  if (!Number.isInteger(installmentAmount) || installmentAmount < 1) {
+    throw new Error('Installment amount must be at least 1 rupee');
+  }
+
+  const whole = Math.floor(baqaya / installmentAmount);
+  const remainder = baqaya - whole * installmentAmount;
+
+  const amounts = Array<number>(whole).fill(installmentAmount);
+  if (remainder > 0) {
+    amounts.push(remainder);
+  }
+  return withDates(amounts, firstDueDate);
+}
+
+/**
+ * `floor`, not `ceil`: with `ceil` the first n-1 rows can exceed the baqaya and
+ * the final row goes negative. With `floor` the final row absorbs the
+ * difference and is never smaller than the others.
+ */
+export function generateScheduleByCount(
+  baqaya: number,
+  count: number,
+  firstDueDate: IsoDate,
+): ScheduleRow[] {
+  assertBaqaya(baqaya);
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error('Installment count must be at least 1');
+  }
+  if (count > baqaya) {
+    throw new Error(`Cannot split ${baqaya} rupees into ${count} installments`);
+  }
+
+  const base = Math.floor(baqaya / count);
+  const amounts = Array<number>(count - 1).fill(base);
+  amounts.push(baqaya - base * (count - 1));
+  return withDates(amounts, firstDueDate);
+}
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/domain/schedule.test.ts`
+Expected: PASS — 13 tests.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/main/domain/schedule.ts src/main/domain/schedule.test.ts
+git commit -m "feat: installment schedule generation by amount and by count"
+```
+
+---
+
+## Task 4: Payment allocation
+
+**Files:**
+- Create: `src/main/domain/allocation.ts`
+- Test: `src/main/domain/allocation.test.ts`
+
+**Interfaces:**
+- Consumes: nothing beyond plain numbers.
+- Produces: `interface AllocationTarget { installmentId: number; amount: number; alreadyAllocated: number }`, `interface AllocationDraft { installmentId: number | null; amount: number }`, `allocatePayment(paymentAmount: number, targets: AllocationTarget[]): AllocationDraft[]` from `src/main/domain/allocation.ts`.
+
+`targets` must arrive sorted by installment number, oldest first. A draft with `installmentId: null` is unapplied credit on the sale.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/main/domain/allocation.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import { allocatePayment, type AllocationTarget } from './allocation';
+
+/** #7 is 5,500 short; #8 and #9 untouched. */
+const targets: AllocationTarget[] = [
+  { installmentId: 7, amount: 8500, alreadyAllocated: 3000 },
+  { installmentId: 8, amount: 8500, alreadyAllocated: 0 },
+  { installmentId: 9, amount: 8500, alreadyAllocated: 0 },
+];
+
+describe('allocatePayment', () => {
+  it('fills the oldest unpaid installment first, then spills forward', () => {
+    expect(allocatePayment(20000, targets)).toEqual([
+      { installmentId: 7, amount: 5500 },
+      { installmentId: 8, amount: 8500 },
+      { installmentId: 9, amount: 6000 },
+    ]);
+  });
+
+  it('allocates the whole payment', () => {
+    const drafts = allocatePayment(20000, targets);
+    const total = drafts.reduce((sum, d) => sum + d.amount, 0);
+    expect(total).toBe(20000);
+  });
+
+  it('stops when the payment runs out mid-installment', () => {
+    expect(allocatePayment(2000, targets)).toEqual([
+      { installmentId: 7, amount: 2000 },
+    ]);
+  });
+
+  it('exactly clears one installment without touching the next', () => {
+    expect(allocatePayment(5500, targets)).toEqual([
+      { installmentId: 7, amount: 5500 },
+    ]);
+  });
+
+  it('skips installments that are already fully paid', () => {
+    const withPaid: AllocationTarget[] = [
+      { installmentId: 5, amount: 8500, alreadyAllocated: 8500 },
+      { installmentId: 6, amount: 8500, alreadyAllocated: 0 },
+    ];
+    expect(allocatePayment(3000, withPaid)).toEqual([
+      { installmentId: 6, amount: 3000 },
+    ]);
+  });
+
+  it('records the surplus as unapplied credit once every installment is covered', () => {
+    const drafts = allocatePayment(30000, targets);
+    expect(drafts).toEqual([
+      { installmentId: 7, amount: 5500 },
+      { installmentId: 8, amount: 8500 },
+      { installmentId: 9, amount: 8500 },
+      { installmentId: null, amount: 7500 },
+    ]);
+  });
+
+  it('treats a payment on a fully settled schedule as pure credit', () => {
+    const settled: AllocationTarget[] = [
+      { installmentId: 1, amount: 8500, alreadyAllocated: 8500 },
+    ];
+    expect(allocatePayment(1000, settled)).toEqual([
+      { installmentId: null, amount: 1000 },
+    ]);
+  });
+
+  it('treats a cash sale with no schedule as pure credit', () => {
+    expect(allocatePayment(1000, [])).toEqual([
+      { installmentId: null, amount: 1000 },
+    ]);
+  });
+
+  it('rejects a zero payment', () => {
+    expect(() => allocatePayment(0, targets)).toThrow(
+      'Payment must be at least 1 rupee',
+    );
+  });
+
+  it('rejects a fractional payment', () => {
+    expect(() => allocatePayment(100.5, targets)).toThrow(
+      'Payment must be at least 1 rupee',
+    );
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/domain/allocation.test.ts`
+Expected: FAIL — cannot resolve `./allocation`.
+
+- [ ] **Step 3: Write the minimal implementation**
+
+Create `src/main/domain/allocation.ts`:
+
+```ts
+export interface AllocationTarget {
+  installmentId: number;
+  amount: number;
+  alreadyAllocated: number;
+}
+
+export interface AllocationDraft {
+  /** `null` means unapplied credit on the sale. */
+  installmentId: number | null;
+  amount: number;
+}
+
+/**
+ * Oldest unpaid installment first, spilling forward. `targets` must arrive
+ * sorted by installment number. Anything left after the final installment
+ * becomes unapplied credit.
+ */
+export function allocatePayment(
+  paymentAmount: number,
+  targets: AllocationTarget[],
+): AllocationDraft[] {
+  if (!Number.isInteger(paymentAmount) || paymentAmount < 1) {
+    throw new Error('Payment must be at least 1 rupee');
+  }
+
+  const drafts: AllocationDraft[] = [];
+  let remaining = paymentAmount;
+
+  for (const target of targets) {
+    if (remaining === 0) break;
+
+    const shortfall = target.amount - target.alreadyAllocated;
+    if (shortfall <= 0) continue;
+
+    const applied = Math.min(shortfall, remaining);
+    drafts.push({ installmentId: target.installmentId, amount: applied });
+    remaining -= applied;
+  }
+
+  if (remaining > 0) {
+    drafts.push({ installmentId: null, amount: remaining });
+  }
+  return drafts;
+}
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/domain/allocation.test.ts`
+Expected: PASS — 10 tests.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/main/domain/allocation.ts src/main/domain/allocation.test.ts
+git commit -m "feat: oldest-unpaid-first payment allocation"
+```
+
+---
+
+## Task 5: Account derivation — status, missed count, outstanding
+
+**Files:**
+- Create: `src/main/domain/account.ts`
+- Test: `src/main/domain/account.test.ts`
+
+**Interfaces:**
+- Consumes: `IsoDate`, `InstallmentStatus` from `domain/types`; `isOnOrBefore` from `domain/dates`; `sumRupees` from `domain/money`.
+- Produces, from `src/main/domain/account.ts`:
+
+```ts
+interface InstallmentInput { id: number; number: number; dueDate: IsoDate; amount: number }
+interface DeriveAccountInput {
+  installments: InstallmentInput[];
+  allocatedByInstallmentId: Record<number, number>;
+  unappliedCredit: number;
+  extensionsByInstallmentId: Record<number, IsoDate>;
+  today: IsoDate;
+  defaulterThreshold: number;
+}
+interface InstallmentView {
+  id: number; number: number; dueDate: IsoDate; effectiveDueDate: IsoDate;
+  amount: number; allocated: number; shortfall: number; status: InstallmentStatus;
+  isExtended: boolean;
+}
+interface AccountSummary {
+  installments: InstallmentView[]; scheduleTotal: number; totalAllocated: number;
+  outstanding: number; unappliedCredit: number; missedCount: number;
+  isDefaulter: boolean; isComplete: boolean;
+  nextDue: InstallmentView | null;
+}
+deriveAccount(input: DeriveAccountInput): AccountSummary
+```
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/main/domain/account.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import { deriveAccount, type DeriveAccountInput } from './account';
+
+const schedule = [
+  { id: 5, number: 5, dueDate: '2026-04-05', amount: 8500 },
+  { id: 6, number: 6, dueDate: '2026-05-05', amount: 8500 },
+  { id: 7, number: 7, dueDate: '2026-06-05', amount: 8500 },
+  { id: 8, number: 8, dueDate: '2026-07-05', amount: 8500 },
+  { id: 9, number: 9, dueDate: '2026-09-05', amount: 8500 },
+];
+
+function input(overrides: Partial<DeriveAccountInput> = {}): DeriveAccountInput {
+  return {
+    installments: schedule,
+    allocatedByInstallmentId: { 5: 8500, 6: 8500, 7: 3000 },
+    unappliedCredit: 0,
+    extensionsByInstallmentId: {},
+    today: '2026-08-22',
+    defaulterThreshold: 2,
+    ...overrides,
+  };
+}
+
+describe('deriveAccount statuses', () => {
+  it('marks a fully allocated installment Paid', () => {
+    const account = deriveAccount(input());
+    expect(account.installments[0].status).toBe('paid');
+  });
+
+  it('marks a partly paid installment past its date Overdue, not Partial', () => {
+    const account = deriveAccount(input());
+    const seven = account.installments.find((i) => i.number === 7)!;
+    expect(seven.status).toBe('overdue');
+    expect(seven.shortfall).toBe(5500);
+  });
+
+  it('marks an untouched installment past its date Overdue', () => {
+    const account = deriveAccount(input());
+    expect(account.installments.find((i) => i.number === 8)!.status).toBe('overdue');
+  });
+
+  it('marks an untouched future installment Due', () => {
+    const account = deriveAccount(input());
+    expect(account.installments.find((i) => i.number === 9)!.status).toBe('due');
+  });
+
+  it('marks a partly paid future installment Partial', () => {
+    const account = deriveAccount(
+      input({ allocatedByInstallmentId: { 5: 8500, 6: 8500, 7: 8500, 8: 8500, 9: 2000 } }),
+    );
+    expect(account.installments.find((i) => i.number === 9)!.status).toBe('partial');
+  });
+
+  it('treats an installment due exactly today as not yet overdue', () => {
+    const account = deriveAccount(
+      input({ today: '2026-09-05', allocatedByInstallmentId: { 5: 8500, 6: 8500, 7: 8500, 8: 8500 } }),
+    );
+    expect(account.installments.find((i) => i.number === 9)!.status).toBe('due');
+  });
+});
+
+describe('deriveAccount defaulters', () => {
+  it('counts overdue installments, not overdue months', () => {
+    expect(deriveAccount(input()).missedCount).toBe(2);
+  });
+
+  it('flags a defaulter at the threshold', () => {
+    expect(deriveAccount(input()).isDefaulter).toBe(true);
+  });
+
+  it('does not flag a defaulter below the threshold', () => {
+    expect(deriveAccount(input({ defaulterThreshold: 3 })).isDefaulter).toBe(false);
+  });
+
+  it('respects an extension that moves an installment into the future', () => {
+    const account = deriveAccount(
+      input({ extensionsByInstallmentId: { 8: '2026-09-20' } }),
+    );
+    const eight = account.installments.find((i) => i.number === 8)!;
+    expect(eight.effectiveDueDate).toBe('2026-09-20');
+    expect(eight.status).toBe('due');
+    expect(eight.isExtended).toBe(true);
+    expect(account.missedCount).toBe(1);
+  });
+
+  it('still counts an extension whose new date has also passed', () => {
+    const account = deriveAccount(
+      input({ extensionsByInstallmentId: { 8: '2026-08-01' } }),
+    );
+    expect(account.installments.find((i) => i.number === 8)!.status).toBe('overdue');
+    expect(account.missedCount).toBe(2);
+  });
+});
+
+describe('deriveAccount balances', () => {
+  it('sums the schedule', () => {
+    expect(deriveAccount(input()).scheduleTotal).toBe(42500);
+  });
+
+  it('reports what is still outstanding', () => {
+    expect(deriveAccount(input()).outstanding).toBe(22500);
+  });
+
+  it('reports the next installment awaiting money', () => {
+    expect(deriveAccount(input()).nextDue!.number).toBe(7);
+  });
+
+  it('is not complete while money is outstanding', () => {
+    expect(deriveAccount(input()).isComplete).toBe(false);
+  });
+
+  it('is complete when every installment is covered', () => {
+    const account = deriveAccount(
+      input({
+        allocatedByInstallmentId: { 5: 8500, 6: 8500, 7: 8500, 8: 8500, 9: 8500 },
+      }),
+    );
+    expect(account.isComplete).toBe(true);
+    expect(account.outstanding).toBe(0);
+    expect(account.missedCount).toBe(0);
+    expect(account.nextDue).toBeNull();
+  });
+
+  it('treats a cash sale with no schedule as complete', () => {
+    const account = deriveAccount(
+      input({ installments: [], allocatedByInstallmentId: {} }),
+    );
+    expect(account.isComplete).toBe(true);
+    expect(account.outstanding).toBe(0);
+  });
+
+  it('carries unapplied credit through untouched', () => {
+    expect(deriveAccount(input({ unappliedCredit: 7500 })).unappliedCredit).toBe(7500);
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/domain/account.test.ts`
+Expected: FAIL — cannot resolve `./account`.
+
+- [ ] **Step 3: Write the minimal implementation**
+
+Create `src/main/domain/account.ts`:
+
+```ts
+import type { IsoDate, InstallmentStatus } from './types';
+import { isOnOrBefore } from './dates';
+import { sumRupees } from './money';
+
+export interface InstallmentInput {
+  id: number;
+  number: number;
+  dueDate: IsoDate;
+  amount: number;
+}
+
+export interface DeriveAccountInput {
+  installments: InstallmentInput[];
+  allocatedByInstallmentId: Record<number, number>;
+  unappliedCredit: number;
+  extensionsByInstallmentId: Record<number, IsoDate>;
+  today: IsoDate;
+  defaulterThreshold: number;
+}
+
+export interface InstallmentView {
+  id: number;
+  number: number;
+  dueDate: IsoDate;
+  effectiveDueDate: IsoDate;
+  amount: number;
+  allocated: number;
+  shortfall: number;
+  status: InstallmentStatus;
+  isExtended: boolean;
+}
+
+export interface AccountSummary {
+  installments: InstallmentView[];
+  scheduleTotal: number;
+  totalAllocated: number;
+  outstanding: number;
+  unappliedCredit: number;
+  missedCount: number;
+  isDefaulter: boolean;
+  isComplete: boolean;
+  nextDue: InstallmentView | null;
+}
+
+function statusOf(
+  amount: number,
+  allocated: number,
+  effectiveDueDate: IsoDate,
+  today: IsoDate,
+): InstallmentStatus {
+  if (allocated >= amount) return 'paid';
+
+  const datePassed = !isOnOrBefore(today, effectiveDueDate);
+  if (datePassed) return 'overdue';
+
+  return allocated > 0 ? 'partial' : 'due';
+}
+
+/**
+ * Nothing here is stored. Status, missed count and outstanding balance are
+ * recomputed from schedule rows, allocations and today's date on every read,
+ * so they can never go stale while the app sits closed.
+ */
+export function deriveAccount(input: DeriveAccountInput): AccountSummary {
+  const {
+    installments,
+    allocatedByInstallmentId,
+    unappliedCredit,
+    extensionsByInstallmentId,
+    today,
+    defaulterThreshold,
+  } = input;
+
+  const views: InstallmentView[] = installments.map((row) => {
+    const allocated = allocatedByInstallmentId[row.id] ?? 0;
+    const extension = extensionsByInstallmentId[row.id];
+    const effectiveDueDate = extension ?? row.dueDate;
+
+    return {
+      id: row.id,
+      number: row.number,
+      dueDate: row.dueDate,
+      effectiveDueDate,
+      amount: row.amount,
+      allocated,
+      shortfall: Math.max(0, row.amount - allocated),
+      status: statusOf(row.amount, allocated, effectiveDueDate, today),
+      isExtended: extension !== undefined,
+    };
+  });
+
+  const scheduleTotal = sumRupees(views.map((v) => v.amount));
+  const totalAllocated = sumRupees(views.map((v) => Math.min(v.allocated, v.amount)));
+  const outstanding = sumRupees(views.map((v) => v.shortfall));
+  const missedCount = views.filter((v) => v.status === 'overdue').length;
+
+  return {
+    installments: views,
+    scheduleTotal,
+    totalAllocated,
+    outstanding,
+    unappliedCredit,
+    missedCount,
+    isDefaulter: missedCount >= defaulterThreshold,
+    isComplete: outstanding === 0,
+    nextDue: views.find((v) => v.status !== 'paid') ?? null,
+  };
+}
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/domain/account.test.ts`
+Expected: PASS — 18 tests.
+
+- [ ] **Step 5: Run the whole domain suite**
+
+Run: `npx vitest run src/main/domain`
+Expected: PASS — 70 tests across five files. This is the part of the system worth proving; everything after it is plumbing.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/main/domain/account.ts src/main/domain/account.test.ts
+git commit -m "feat: derive account status, missed count and outstanding balance"
+```
+
+---
+
+## Task 6: Database connection, schema and migration runner
+
+**Files:**
+- Create: `src/main/db/connection.ts`, `src/main/db/migrations/001_initial.ts`, `src/main/db/migrations/index.ts`
+- Test: `src/main/db/migrations/index.test.ts`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: `type Db = Database.Database`, `openDatabase(file: string): Db`, `openInMemoryDatabase(): Db` from `src/main/db/connection.ts`; `runMigrations(db: Db): number`, `CURRENT_VERSION: number` from `src/main/db/migrations/index.ts`.
+
+- [ ] **Step 1: Install the database driver**
+
+```bash
+npm install better-sqlite3
+npm install --save-dev @types/better-sqlite3
+```
+
+- [ ] **Step 2: Write the failing test**
+
+Create `src/main/db/migrations/index.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import { openInMemoryDatabase } from '../connection';
+import { runMigrations, CURRENT_VERSION } from './index';
+
+function migrated() {
+  const db = openInMemoryDatabase();
+  runMigrations(db);
+  return db;
+}
+
+function tableNames(db: ReturnType<typeof openInMemoryDatabase>): string[] {
+  return db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    .all()
+    .map((r: { name: string }) => r.name);
+}
+
+describe('runMigrations', () => {
+  it('creates every table the system needs', () => {
+    expect(tableNames(migrated())).toEqual([
+      'allocations',
+      'installments',
+      'motorcycles',
+      'payments',
+      'people',
+      'sales',
+      'search_index',
+      'settings',
+      'sqlite_sequence',
+    ]);
+  });
+
+  it('records the schema version', () => {
+    const db = migrated();
+    const { user_version: version } = db.pragma('user_version', { simple: false })[0];
+    expect(version).toBe(CURRENT_VERSION);
+  });
+
+  it('is safe to run twice', () => {
+    const db = openInMemoryDatabase();
+    expect(runMigrations(db)).toBe(CURRENT_VERSION);
+    expect(runMigrations(db)).toBe(CURRENT_VERSION);
+    expect(tableNames(db)).toContain('sales');
+  });
+
+  it('enforces unique engine numbers', () => {
+    const db = migrated();
+    const insert = db.prepare(
+      `INSERT INTO motorcycles (company, model, colour, engine_no, chassis_no,
+        cost_price, sale_price, acquired_on, created_at)
+       VALUES ('Honda','CD70','Red',?,?,150000,185000,'2026-08-01','2026-08-01T10:00:00.000Z')`,
+    );
+    insert.run('ENG-1', 'CHS-1');
+    expect(() => insert.run('ENG-1', 'CHS-2')).toThrow(/UNIQUE constraint failed/);
+  });
+
+  it('enforces unique khata numbers', () => {
+    const db = migrated();
+    db.prepare(
+      `INSERT INTO people (name, created_at) VALUES ('Ali Raza','2026-08-01T10:00:00.000Z')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO motorcycles (company, model, colour, engine_no, chassis_no,
+        cost_price, sale_price, acquired_on, created_at)
+       VALUES ('Honda','CD70','Red','ENG-1','CHS-1',150000,185000,'2026-08-01','2026-08-01T10:00:00.000Z')`,
+    ).run();
+
+    const insert = db.prepare(
+      `INSERT INTO sales (khata_number, type, motorcycle_id, customer_id,
+        sale_price, advance_amount, opening_baqaya, sale_date, created_at)
+       VALUES (?, 'cash', 1, 1, 185000, 185000, 0, '2026-08-01','2026-08-01T10:00:00.000Z')`,
+    );
+    insert.run('1042');
+    expect(() => insert.run('1042')).toThrow(/UNIQUE constraint failed/);
+  });
+
+  it('rejects a payment kind outside the three allowed values', () => {
+    const db = migrated();
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO payments (sale_id, receipt_no, amount, paid_at, kind, method)
+           VALUES (1, 'R-1', 8500, '2026-08-01T10:00:00.000Z', 'refund', 'cash')`,
+        )
+        .run(),
+    ).toThrow(/CHECK constraint failed/);
+  });
+
+  it('turns on foreign key enforcement', () => {
+    const db = migrated();
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+});
+```
+
+- [ ] **Step 3: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/db`
+Expected: FAIL — cannot resolve `../connection`.
+
+- [ ] **Step 4: Write the connection module**
+
+Create `src/main/db/connection.ts`:
+
+```ts
+import Database from 'better-sqlite3';
+
+export type Db = Database.Database;
+
+function applyPragmas(db: Db): void {
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+}
+
+export function openDatabase(file: string): Db {
+  const db = new Database(file);
+  applyPragmas(db);
+  return db;
+}
+
+/** Used by every repository and service test. */
+export function openInMemoryDatabase(): Db {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  return db;
+}
+```
+
+- [ ] **Step 5: Write the initial schema**
+
+Create `src/main/db/migrations/001_initial.ts`:
+
+```ts
+export const up = `
+CREATE TABLE people (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  name            TEXT NOT NULL,
+  phone           TEXT,
+  address         TEXT,
+  cnic            TEXT,
+  cnic_front_path TEXT,
+  notes           TEXT,
+  created_at      TEXT NOT NULL
+);
+
+CREATE TABLE motorcycles (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  company      TEXT NOT NULL,
+  model        TEXT NOT NULL,
+  colour       TEXT,
+  engine_no    TEXT NOT NULL UNIQUE,
+  chassis_no   TEXT NOT NULL UNIQUE,
+  cost_price   INTEGER NOT NULL,
+  sale_price   INTEGER NOT NULL,
+  stock_status TEXT NOT NULL DEFAULT 'available'
+               CHECK (stock_status IN ('available','sold')),
+  chit_status  TEXT NOT NULL DEFAULT 'pending'
+               CHECK (chit_status IN ('pending','received')),
+  acquired_on  TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE sales (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  khata_number   TEXT NOT NULL UNIQUE,
+  type           TEXT NOT NULL CHECK (type IN ('cash','installment','muddat')),
+  motorcycle_id  INTEGER NOT NULL REFERENCES motorcycles(id),
+  customer_id    INTEGER NOT NULL REFERENCES people(id),
+  guarantor_id   INTEGER REFERENCES people(id),
+  sale_price     INTEGER NOT NULL,
+  advance_amount INTEGER NOT NULL DEFAULT 0,
+  opening_baqaya INTEGER NOT NULL DEFAULT 0,
+  sale_date      TEXT NOT NULL,
+  due_day        INTEGER,
+  notes          TEXT,
+  created_at     TEXT NOT NULL
+);
+
+CREATE TABLE installments (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id  INTEGER NOT NULL REFERENCES sales(id),
+  number   INTEGER NOT NULL,
+  due_date TEXT NOT NULL,
+  amount   INTEGER NOT NULL,
+  UNIQUE (sale_id, number)
+);
+
+CREATE TABLE payments (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id    INTEGER NOT NULL REFERENCES sales(id),
+  receipt_no TEXT NOT NULL UNIQUE,
+  amount     INTEGER NOT NULL,
+  paid_at    TEXT NOT NULL,
+  kind       TEXT NOT NULL
+             CHECK (kind IN ('advance','installment','opening_balance')),
+  method     TEXT NOT NULL CHECK (method IN ('cash','bank','other')),
+  notes      TEXT
+);
+
+CREATE TABLE allocations (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  payment_id     INTEGER NOT NULL REFERENCES payments(id),
+  installment_id INTEGER REFERENCES installments(id),
+  amount         INTEGER NOT NULL
+);
+
+CREATE TABLE settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE search_index (
+  entity    TEXT NOT NULL CHECK (entity IN ('person','motorcycle','sale','payment')),
+  entity_id INTEGER NOT NULL,
+  sale_id   INTEGER,
+  term      TEXT NOT NULL,
+  label     TEXT NOT NULL
+);
+
+CREATE INDEX idx_installments_sale   ON installments (sale_id);
+CREATE INDEX idx_payments_sale       ON payments (sale_id);
+CREATE INDEX idx_payments_paid_at    ON payments (paid_at);
+CREATE INDEX idx_allocations_payment ON allocations (payment_id);
+CREATE INDEX idx_allocations_inst    ON allocations (installment_id);
+CREATE INDEX idx_search_term         ON search_index (term);
+CREATE INDEX idx_motorcycles_stock   ON motorcycles (stock_status);
+CREATE INDEX idx_motorcycles_chit    ON motorcycles (chit_status);
+`;
+```
+
+- [ ] **Step 6: Write the migration runner**
+
+Create `src/main/db/migrations/index.ts`:
+
+```ts
+import type { Db } from '../connection';
+import { up as migration001 } from './001_initial';
+
+/** Index 0 is version 1. Append new migrations; never edit an old one. */
+const MIGRATIONS: string[] = [migration001];
+
+export const CURRENT_VERSION = MIGRATIONS.length;
+
+/**
+ * Runs every migration the database has not yet seen, inside one transaction.
+ * A failure rolls the whole thing back rather than leaving a half-migrated file.
+ */
+export function runMigrations(db: Db): number {
+  const current = db.pragma('user_version', { simple: true }) as number;
+
+  if (current >= CURRENT_VERSION) {
+    return current;
+  }
+
+  db.transaction(() => {
+    for (let version = current; version < CURRENT_VERSION; version += 1) {
+      db.exec(MIGRATIONS[version]);
+    }
+    db.pragma(`user_version = ${CURRENT_VERSION}`);
+  })();
+
+  return CURRENT_VERSION;
+}
+```
+
+- [ ] **Step 7: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/db`
+Expected: PASS — 7 tests.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add package.json package-lock.json src/main/db
+git commit -m "feat: SQLite schema and versioned migration runner"
+```
+
+---
+
+## Task 7: People and motorcycle repositories
+
+**Files:**
+- Create: `src/main/repositories/people.ts`, `src/main/repositories/motorcycles.ts`
+- Test: `src/main/repositories/people.test.ts`, `src/main/repositories/motorcycles.test.ts`
+
+**Interfaces:**
+- Consumes: `Db` from `db/connection`; `runMigrations` from `db/migrations`; `IsoDate`, `IsoTimestamp`, `StockStatus`, `ChitStatus` from `domain/types`.
+- Produces, from `src/main/repositories/people.ts`:
+
+```ts
+interface PersonRow { id: number; name: string; phone: string | null; address: string | null;
+  cnic: string | null; cnicFrontPath: string | null; notes: string | null; createdAt: IsoTimestamp }
+interface NewPerson { name: string; phone?: string | null; address?: string | null;
+  cnic?: string | null; notes?: string | null }
+insertPerson(db: Db, person: NewPerson, now: IsoTimestamp): number
+findPersonById(db: Db, id: number): PersonRow | null
+updatePersonImagePath(db: Db, id: number, relativePath: string): void
+listPeopleMissingCnicImage(db: Db): PersonRow[]
+```
+
+  and from `src/main/repositories/motorcycles.ts`:
+
+```ts
+interface MotorcycleRow { id: number; company: string; model: string; colour: string | null;
+  engineNo: string; chassisNo: string; costPrice: number; salePrice: number;
+  stockStatus: StockStatus; chitStatus: ChitStatus; acquiredOn: IsoDate; createdAt: IsoTimestamp }
+interface NewMotorcycle { company: string; model: string; colour?: string | null;
+  engineNo: string; chassisNo: string; costPrice: number; salePrice: number; acquiredOn: IsoDate }
+insertMotorcycle(db: Db, bike: NewMotorcycle, now: IsoTimestamp): number
+findMotorcycleById(db: Db, id: number): MotorcycleRow | null
+listMotorcycles(db: Db, filter?: { stockStatus?: StockStatus; chitStatus?: ChitStatus }): MotorcycleRow[]
+markMotorcycleSold(db: Db, id: number): void
+setChitStatus(db: Db, id: number, status: ChitStatus): void
+```
+
+- [ ] **Step 1: Write the failing people test**
+
+Create `src/main/repositories/people.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openInMemoryDatabase, type Db } from '../db/connection';
+import { runMigrations } from '../db/migrations';
+import {
+  insertPerson,
+  findPersonById,
+  updatePersonImagePath,
+  listPeopleMissingCnicImage,
+} from './people';
+
+const NOW = '2026-08-22T10:00:00.000Z';
+let db: Db;
+
+beforeEach(() => {
+  db = openInMemoryDatabase();
+  runMigrations(db);
+});
+
+describe('people repository', () => {
+  it('inserts and reads back a person', () => {
+    const id = insertPerson(db, { name: 'Ali Raza', phone: '0300-1234567', cnic: '61101-1234567-1' }, NOW);
+    const person = findPersonById(db, id)!;
+
+    expect(person.name).toBe('Ali Raza');
+    expect(person.phone).toBe('0300-1234567');
+    expect(person.cnic).toBe('61101-1234567-1');
+    expect(person.cnicFrontPath).toBeNull();
+    expect(person.createdAt).toBe(NOW);
+  });
+
+  it('stores optional fields as null when omitted', () => {
+    const id = insertPerson(db, { name: 'Guarantor Sahib' }, NOW);
+    const person = findPersonById(db, id)!;
+
+    expect(person.phone).toBeNull();
+    expect(person.address).toBeNull();
+    expect(person.cnic).toBeNull();
+  });
+
+  it('returns null for an unknown id', () => {
+    expect(findPersonById(db, 999)).toBeNull();
+  });
+
+  it('attaches a CNIC image path', () => {
+    const id = insertPerson(db, { name: 'Ali Raza' }, NOW);
+    updatePersonImagePath(db, id, 'images/person-1.jpg');
+
+    expect(findPersonById(db, id)!.cnicFrontPath).toBe('images/person-1.jpg');
+  });
+
+  it('lists only people with no CNIC image', () => {
+    const withImage = insertPerson(db, { name: 'Has Image' }, NOW);
+    insertPerson(db, { name: 'No Image' }, NOW);
+    updatePersonImagePath(db, withImage, 'images/person-1.jpg');
+
+    const missing = listPeopleMissingCnicImage(db);
+    expect(missing).toHaveLength(1);
+    expect(missing[0].name).toBe('No Image');
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/repositories/people.test.ts`
+Expected: FAIL — cannot resolve `./people`.
+
+- [ ] **Step 3: Write the people repository**
+
+Create `src/main/repositories/people.ts`:
+
+```ts
+import type { Db } from '../db/connection';
+import type { IsoTimestamp } from '../domain/types';
+
+export interface PersonRow {
+  id: number;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  cnic: string | null;
+  cnicFrontPath: string | null;
+  notes: string | null;
+  createdAt: IsoTimestamp;
+}
+
+export interface NewPerson {
+  name: string;
+  phone?: string | null;
+  address?: string | null;
+  cnic?: string | null;
+  notes?: string | null;
+}
+
+interface RawPerson {
+  id: number;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  cnic: string | null;
+  cnic_front_path: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+function toPerson(raw: RawPerson): PersonRow {
+  return {
+    id: raw.id,
+    name: raw.name,
+    phone: raw.phone,
+    address: raw.address,
+    cnic: raw.cnic,
+    cnicFrontPath: raw.cnic_front_path,
+    notes: raw.notes,
+    createdAt: raw.created_at,
+  };
+}
+
+export function insertPerson(db: Db, person: NewPerson, now: IsoTimestamp): number {
+  const result = db
+    .prepare(
+      `INSERT INTO people (name, phone, address, cnic, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      person.name,
+      person.phone ?? null,
+      person.address ?? null,
+      person.cnic ?? null,
+      person.notes ?? null,
+      now,
+    );
+  return Number(result.lastInsertRowid);
+}
+
+export function findPersonById(db: Db, id: number): PersonRow | null {
+  const raw = db.prepare('SELECT * FROM people WHERE id = ?').get(id) as RawPerson | undefined;
+  return raw ? toPerson(raw) : null;
+}
+
+export function updatePersonImagePath(db: Db, id: number, relativePath: string): void {
+  db.prepare('UPDATE people SET cnic_front_path = ? WHERE id = ?').run(relativePath, id);
+}
+
+export function listPeopleMissingCnicImage(db: Db): PersonRow[] {
+  const rows = db
+    .prepare('SELECT * FROM people WHERE cnic_front_path IS NULL ORDER BY name')
+    .all() as RawPerson[];
+  return rows.map(toPerson);
+}
+```
+
+- [ ] **Step 4: Run the people test to verify it passes**
+
+Run: `npx vitest run src/main/repositories/people.test.ts`
+Expected: PASS — 5 tests.
+
+- [ ] **Step 5: Write the failing motorcycle test**
+
+Create `src/main/repositories/motorcycles.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openInMemoryDatabase, type Db } from '../db/connection';
+import { runMigrations } from '../db/migrations';
+import {
+  insertMotorcycle,
+  findMotorcycleById,
+  listMotorcycles,
+  markMotorcycleSold,
+  setChitStatus,
+  type NewMotorcycle,
+} from './motorcycles';
+
+const NOW = '2026-08-22T10:00:00.000Z';
+let db: Db;
+
+function bike(overrides: Partial<NewMotorcycle> = {}): NewMotorcycle {
+  return {
+    company: 'Honda',
+    model: 'CD70',
+    colour: 'Red',
+    engineNo: 'ENG-1',
+    chassisNo: 'CHS-1',
+    costPrice: 150000,
+    salePrice: 185000,
+    acquiredOn: '2026-08-01',
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  db = openInMemoryDatabase();
+  runMigrations(db);
+});
+
+describe('motorcycles repository', () => {
+  it('inserts a motorcycle as available and chit pending', () => {
+    const id = insertMotorcycle(db, bike(), NOW);
+    const row = findMotorcycleById(db, id)!;
+
+    expect(row.company).toBe('Honda');
+    expect(row.engineNo).toBe('ENG-1');
+    expect(row.costPrice).toBe(150000);
+    expect(row.stockStatus).toBe('available');
+    expect(row.chitStatus).toBe('pending');
+  });
+
+  it('refuses a duplicate chassis number', () => {
+    insertMotorcycle(db, bike(), NOW);
+    expect(() =>
+      insertMotorcycle(db, bike({ engineNo: 'ENG-2' }), NOW),
+    ).toThrow(/UNIQUE constraint failed/);
+  });
+
+  it('marks a motorcycle sold without touching its chit status', () => {
+    const id = insertMotorcycle(db, bike(), NOW);
+    markMotorcycleSold(db, id);
+    const row = findMotorcycleById(db, id)!;
+
+    expect(row.stockStatus).toBe('sold');
+    expect(row.chitStatus).toBe('pending');
+  });
+
+  it('receives a chit independently of sale state', () => {
+    const id = insertMotorcycle(db, bike(), NOW);
+    setChitStatus(db, id, 'received');
+
+    expect(findMotorcycleById(db, id)!.chitStatus).toBe('received');
+    expect(findMotorcycleById(db, id)!.stockStatus).toBe('available');
+  });
+
+  it('filters by stock status', () => {
+    const sold = insertMotorcycle(db, bike(), NOW);
+    insertMotorcycle(db, bike({ engineNo: 'ENG-2', chassisNo: 'CHS-2' }), NOW);
+    markMotorcycleSold(db, sold);
+
+    expect(listMotorcycles(db, { stockStatus: 'available' })).toHaveLength(1);
+    expect(listMotorcycles(db, { stockStatus: 'sold' })).toHaveLength(1);
+  });
+
+  it('filters chit-pending across both sold and available bikes', () => {
+    const sold = insertMotorcycle(db, bike(), NOW);
+    const spare = insertMotorcycle(db, bike({ engineNo: 'ENG-2', chassisNo: 'CHS-2' }), NOW);
+    markMotorcycleSold(db, sold);
+    setChitStatus(db, spare, 'received');
+
+    const pending = listMotorcycles(db, { chitStatus: 'pending' });
+    expect(pending).toHaveLength(1);
+    expect(pending[0].engineNo).toBe('ENG-1');
+  });
+
+  it('lists everything when no filter is given', () => {
+    insertMotorcycle(db, bike(), NOW);
+    insertMotorcycle(db, bike({ engineNo: 'ENG-2', chassisNo: 'CHS-2' }), NOW);
+
+    expect(listMotorcycles(db)).toHaveLength(2);
+  });
+});
+```
+
+- [ ] **Step 6: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/repositories/motorcycles.test.ts`
+Expected: FAIL — cannot resolve `./motorcycles`.
+
+- [ ] **Step 7: Write the motorcycle repository**
+
+Create `src/main/repositories/motorcycles.ts`:
+
+```ts
+import type { Db } from '../db/connection';
+import type { ChitStatus, IsoDate, IsoTimestamp, StockStatus } from '../domain/types';
+
+export interface MotorcycleRow {
+  id: number;
+  company: string;
+  model: string;
+  colour: string | null;
+  engineNo: string;
+  chassisNo: string;
+  costPrice: number;
+  salePrice: number;
+  stockStatus: StockStatus;
+  chitStatus: ChitStatus;
+  acquiredOn: IsoDate;
+  createdAt: IsoTimestamp;
+}
+
+export interface NewMotorcycle {
+  company: string;
+  model: string;
+  colour?: string | null;
+  engineNo: string;
+  chassisNo: string;
+  costPrice: number;
+  salePrice: number;
+  acquiredOn: IsoDate;
+}
+
+interface RawMotorcycle {
+  id: number;
+  company: string;
+  model: string;
+  colour: string | null;
+  engine_no: string;
+  chassis_no: string;
+  cost_price: number;
+  sale_price: number;
+  stock_status: StockStatus;
+  chit_status: ChitStatus;
+  acquired_on: string;
+  created_at: string;
+}
+
+function toMotorcycle(raw: RawMotorcycle): MotorcycleRow {
+  return {
+    id: raw.id,
+    company: raw.company,
+    model: raw.model,
+    colour: raw.colour,
+    engineNo: raw.engine_no,
+    chassisNo: raw.chassis_no,
+    costPrice: raw.cost_price,
+    salePrice: raw.sale_price,
+    stockStatus: raw.stock_status,
+    chitStatus: raw.chit_status,
+    acquiredOn: raw.acquired_on,
+    createdAt: raw.created_at,
+  };
+}
+
+export function insertMotorcycle(db: Db, bike: NewMotorcycle, now: IsoTimestamp): number {
+  const result = db
+    .prepare(
+      `INSERT INTO motorcycles
+         (company, model, colour, engine_no, chassis_no,
+          cost_price, sale_price, acquired_on, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      bike.company,
+      bike.model,
+      bike.colour ?? null,
+      bike.engineNo,
+      bike.chassisNo,
+      bike.costPrice,
+      bike.salePrice,
+      bike.acquiredOn,
+      now,
+    );
+  return Number(result.lastInsertRowid);
+}
+
+export function findMotorcycleById(db: Db, id: number): MotorcycleRow | null {
+  const raw = db.prepare('SELECT * FROM motorcycles WHERE id = ?').get(id) as
+    | RawMotorcycle
+    | undefined;
+  return raw ? toMotorcycle(raw) : null;
+}
+
+/**
+ * Stock status and chit status are independent axes: a sold motorcycle can
+ * still be waiting for its chit, so they filter separately.
+ */
+export function listMotorcycles(
+  db: Db,
+  filter: { stockStatus?: StockStatus; chitStatus?: ChitStatus } = {},
+): MotorcycleRow[] {
+  const clauses: string[] = [];
+  const params: string[] = [];
+
+  if (filter.stockStatus) {
+    clauses.push('stock_status = ?');
+    params.push(filter.stockStatus);
+  }
+  if (filter.chitStatus) {
+    clauses.push('chit_status = ?');
+    params.push(filter.chitStatus);
+  }
+
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const rows = db
+    .prepare(`SELECT * FROM motorcycles ${where} ORDER BY company, model, engine_no`)
+    .all(...params) as RawMotorcycle[];
+
+  return rows.map(toMotorcycle);
+}
+
+export function markMotorcycleSold(db: Db, id: number): void {
+  db.prepare(`UPDATE motorcycles SET stock_status = 'sold' WHERE id = ?`).run(id);
+}
+
+export function setChitStatus(db: Db, id: number, status: ChitStatus): void {
+  db.prepare('UPDATE motorcycles SET chit_status = ? WHERE id = ?').run(status, id);
+}
+```
+
+- [ ] **Step 8: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/repositories`
+Expected: PASS — 12 tests.
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add src/main/repositories/people.ts src/main/repositories/people.test.ts src/main/repositories/motorcycles.ts src/main/repositories/motorcycles.test.ts
+git commit -m "feat: people and motorcycle repositories"
+```
+
+---
+
+## Task 8: Sales, installments and payments repositories
+
+**Files:**
+- Create: `src/main/repositories/sales.ts`, `src/main/repositories/installments.ts`, `src/main/repositories/payments.ts`
+- Test: `src/main/repositories/sales.test.ts`, `src/main/repositories/payments.test.ts`
+
+**Interfaces:**
+- Consumes: `Db` from `db/connection`; `ScheduleRow` from `domain/schedule`; `AllocationDraft` from `domain/allocation`; `SaleType`, `PaymentKind`, `PaymentMethod`, `IsoDate`, `IsoTimestamp` from `domain/types`.
+- Produces, from `src/main/repositories/sales.ts`:
+
+```ts
+interface SaleRow { id: number; khataNumber: string; type: SaleType; motorcycleId: number;
+  customerId: number; guarantorId: number | null; salePrice: number; advanceAmount: number;
+  openingBaqaya: number; saleDate: IsoDate; dueDay: number | null; notes: string | null;
+  createdAt: IsoTimestamp }
+interface NewSale { khataNumber: string; type: SaleType; motorcycleId: number; customerId: number;
+  guarantorId?: number | null; salePrice: number; advanceAmount: number; openingBaqaya: number;
+  saleDate: IsoDate; dueDay?: number | null; notes?: string | null }
+insertSale(db: Db, sale: NewSale, now: IsoTimestamp): number
+findSaleById(db: Db, id: number): SaleRow | null
+findSaleByKhata(db: Db, khataNumber: string): SaleRow | null
+listSales(db: Db): SaleRow[]
+```
+
+  from `src/main/repositories/installments.ts`:
+
+```ts
+interface InstallmentRow { id: number; saleId: number; number: number; dueDate: IsoDate; amount: number }
+insertInstallments(db: Db, saleId: number, rows: ScheduleRow[]): void
+listInstallmentsBySale(db: Db, saleId: number): InstallmentRow[]
+updateInstallment(db: Db, id: number, patch: { dueDate: IsoDate; amount: number }): void
+```
+
+  and from `src/main/repositories/payments.ts`:
+
+```ts
+interface PaymentRow { id: number; saleId: number; receiptNo: string; amount: number;
+  paidAt: IsoTimestamp; kind: PaymentKind; method: PaymentMethod; notes: string | null }
+interface NewPayment { saleId: number; receiptNo: string; amount: number; paidAt: IsoTimestamp;
+  kind: PaymentKind; method: PaymentMethod; notes?: string | null }
+insertPayment(db: Db, payment: NewPayment): number
+insertAllocations(db: Db, paymentId: number, drafts: AllocationDraft[]): void
+listPaymentsBySale(db: Db, saleId: number): PaymentRow[]
+listPaymentsByPerson(db: Db, personId: number): PaymentRow[]
+allocatedByInstallmentId(db: Db, saleId: number): Record<number, number>
+unappliedCredit(db: Db, saleId: number): number
+```
+
+- [ ] **Step 1: Write the failing sales test**
+
+Create `src/main/repositories/sales.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openInMemoryDatabase, type Db } from '../db/connection';
+import { runMigrations } from '../db/migrations';
+import { insertPerson } from './people';
+import { insertMotorcycle } from './motorcycles';
+import { insertSale, findSaleById, findSaleByKhata, listSales, type NewSale } from './sales';
+import {
+  insertInstallments,
+  listInstallmentsBySale,
+  updateInstallment,
+} from './installments';
+
+const NOW = '2026-08-22T10:00:00.000Z';
+let db: Db;
+let customerId: number;
+let motorcycleId: number;
+
+function sale(overrides: Partial<NewSale> = {}): NewSale {
+  return {
+    khataNumber: '1042',
+    type: 'installment',
+    motorcycleId,
+    customerId,
+    salePrice: 185000,
+    advanceAmount: 40000,
+    openingBaqaya: 145000,
+    saleDate: '2026-08-05',
+    dueDay: 5,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  db = openInMemoryDatabase();
+  runMigrations(db);
+  customerId = insertPerson(db, { name: 'Ali Raza' }, NOW);
+  motorcycleId = insertMotorcycle(
+    db,
+    {
+      company: 'Honda',
+      model: 'CD70',
+      engineNo: 'ENG-1',
+      chassisNo: 'CHS-1',
+      costPrice: 150000,
+      salePrice: 185000,
+      acquiredOn: '2026-08-01',
+    },
+    NOW,
+  );
+});
+
+describe('sales repository', () => {
+  it('inserts and reads back a sale', () => {
+    const id = insertSale(db, sale(), NOW);
+    const row = findSaleById(db, id)!;
+
+    expect(row.khataNumber).toBe('1042');
+    expect(row.type).toBe('installment');
+    expect(row.openingBaqaya).toBe(145000);
+    expect(row.dueDay).toBe(5);
+    expect(row.guarantorId).toBeNull();
+  });
+
+  it('stores a guarantor when given one', () => {
+    const guarantorId = insertPerson(db, { name: 'Guarantor Sahib' }, NOW);
+    const id = insertSale(db, sale({ guarantorId }), NOW);
+
+    expect(findSaleById(db, id)!.guarantorId).toBe(guarantorId);
+  });
+
+  it('finds a sale by its khata number', () => {
+    insertSale(db, sale(), NOW);
+    expect(findSaleByKhata(db, '1042')!.khataNumber).toBe('1042');
+  });
+
+  it('returns null for an unknown khata number', () => {
+    expect(findSaleByKhata(db, '9999')).toBeNull();
+  });
+
+  it('refuses a duplicate khata number', () => {
+    insertSale(db, sale(), NOW);
+    expect(() => insertSale(db, sale(), NOW)).toThrow(/UNIQUE constraint failed/);
+  });
+
+  it('lists sales newest first', () => {
+    insertSale(db, sale(), NOW);
+    const second = insertMotorcycle(
+      db,
+      {
+        company: 'Honda',
+        model: 'CD70',
+        engineNo: 'ENG-2',
+        chassisNo: 'CHS-2',
+        costPrice: 150000,
+        salePrice: 185000,
+        acquiredOn: '2026-08-01',
+      },
+      NOW,
+    );
+    insertSale(db, sale({ khataNumber: '1043', motorcycleId: second }), NOW);
+
+    expect(listSales(db).map((s) => s.khataNumber)).toEqual(['1043', '1042']);
+  });
+});
+
+describe('installments repository', () => {
+  it('inserts a generated schedule and reads it back in order', () => {
+    const saleId = insertSale(db, sale(), NOW);
+    insertInstallments(db, saleId, [
+      { number: 1, dueDate: '2026-09-05', amount: 8500 },
+      { number: 2, dueDate: '2026-10-05', amount: 8500 },
+      { number: 3, dueDate: '2026-11-05', amount: 5500 },
+    ]);
+
+    const rows = listInstallmentsBySale(db, saleId);
+    expect(rows).toHaveLength(3);
+    expect(rows[0].number).toBe(1);
+    expect(rows[2].amount).toBe(5500);
+    expect(rows[0].saleId).toBe(saleId);
+  });
+
+  it('refuses two installments with the same number on one sale', () => {
+    const saleId = insertSale(db, sale(), NOW);
+    insertInstallments(db, saleId, [{ number: 1, dueDate: '2026-09-05', amount: 8500 }]);
+
+    expect(() =>
+      insertInstallments(db, saleId, [{ number: 1, dueDate: '2026-10-05', amount: 8500 }]),
+    ).toThrow(/UNIQUE constraint failed/);
+  });
+
+  it('edits one Muddat row without disturbing the others', () => {
+    const saleId = insertSale(db, sale({ type: 'muddat' }), NOW);
+    insertInstallments(db, saleId, [
+      { number: 1, dueDate: '2026-09-10', amount: 50000 },
+      { number: 2, dueDate: '2026-10-10', amount: 25000 },
+    ]);
+
+    const rows = listInstallmentsBySale(db, saleId);
+    updateInstallment(db, rows[1].id, { dueDate: '2026-11-25', amount: 15000 });
+
+    const updated = listInstallmentsBySale(db, saleId);
+    expect(updated[0]).toEqual(rows[0]);
+    expect(updated[1].dueDate).toBe('2026-11-25');
+    expect(updated[1].amount).toBe(15000);
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/repositories/sales.test.ts`
+Expected: FAIL — cannot resolve `./sales`.
+
+- [ ] **Step 3: Write the sales repository**
+
+Create `src/main/repositories/sales.ts`:
+
+```ts
+import type { Db } from '../db/connection';
+import type { IsoDate, IsoTimestamp, SaleType } from '../domain/types';
+
+export interface SaleRow {
+  id: number;
+  khataNumber: string;
+  type: SaleType;
+  motorcycleId: number;
+  customerId: number;
+  guarantorId: number | null;
+  salePrice: number;
+  advanceAmount: number;
+  openingBaqaya: number;
+  saleDate: IsoDate;
+  dueDay: number | null;
+  notes: string | null;
+  createdAt: IsoTimestamp;
+}
+
+export interface NewSale {
+  khataNumber: string;
+  type: SaleType;
+  motorcycleId: number;
+  customerId: number;
+  guarantorId?: number | null;
+  salePrice: number;
+  advanceAmount: number;
+  openingBaqaya: number;
+  saleDate: IsoDate;
+  dueDay?: number | null;
+  notes?: string | null;
+}
+
+interface RawSale {
+  id: number;
+  khata_number: string;
+  type: SaleType;
+  motorcycle_id: number;
+  customer_id: number;
+  guarantor_id: number | null;
+  sale_price: number;
+  advance_amount: number;
+  opening_baqaya: number;
+  sale_date: string;
+  due_day: number | null;
+  notes: string | null;
+  created_at: string;
+}
+
+function toSale(raw: RawSale): SaleRow {
+  return {
+    id: raw.id,
+    khataNumber: raw.khata_number,
+    type: raw.type,
+    motorcycleId: raw.motorcycle_id,
+    customerId: raw.customer_id,
+    guarantorId: raw.guarantor_id,
+    salePrice: raw.sale_price,
+    advanceAmount: raw.advance_amount,
+    openingBaqaya: raw.opening_baqaya,
+    saleDate: raw.sale_date,
+    dueDay: raw.due_day,
+    notes: raw.notes,
+    createdAt: raw.created_at,
+  };
+}
+
+export function insertSale(db: Db, sale: NewSale, now: IsoTimestamp): number {
+  const result = db
+    .prepare(
+      `INSERT INTO sales
+         (khata_number, type, motorcycle_id, customer_id, guarantor_id,
+          sale_price, advance_amount, opening_baqaya, sale_date, due_day, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      sale.khataNumber,
+      sale.type,
+      sale.motorcycleId,
+      sale.customerId,
+      sale.guarantorId ?? null,
+      sale.salePrice,
+      sale.advanceAmount,
+      sale.openingBaqaya,
+      sale.saleDate,
+      sale.dueDay ?? null,
+      sale.notes ?? null,
+      now,
+    );
+  return Number(result.lastInsertRowid);
+}
+
+export function findSaleById(db: Db, id: number): SaleRow | null {
+  const raw = db.prepare('SELECT * FROM sales WHERE id = ?').get(id) as RawSale | undefined;
+  return raw ? toSale(raw) : null;
+}
+
+export function findSaleByKhata(db: Db, khataNumber: string): SaleRow | null {
+  const raw = db.prepare('SELECT * FROM sales WHERE khata_number = ?').get(khataNumber) as
+    | RawSale
+    | undefined;
+  return raw ? toSale(raw) : null;
+}
+
+export function listSales(db: Db): SaleRow[] {
+  const rows = db.prepare('SELECT * FROM sales ORDER BY id DESC').all() as RawSale[];
+  return rows.map(toSale);
+}
+```
+
+- [ ] **Step 4: Write the installments repository**
+
+Create `src/main/repositories/installments.ts`:
+
+```ts
+import type { Db } from '../db/connection';
+import type { IsoDate } from '../domain/types';
+import type { ScheduleRow } from '../domain/schedule';
+
+export interface InstallmentRow {
+  id: number;
+  saleId: number;
+  number: number;
+  dueDate: IsoDate;
+  amount: number;
+}
+
+interface RawInstallment {
+  id: number;
+  sale_id: number;
+  number: number;
+  due_date: string;
+  amount: number;
+}
+
+function toInstallment(raw: RawInstallment): InstallmentRow {
+  return {
+    id: raw.id,
+    saleId: raw.sale_id,
+    number: raw.number,
+    dueDate: raw.due_date,
+    amount: raw.amount,
+  };
+}
+
+export function insertInstallments(db: Db, saleId: number, rows: ScheduleRow[]): void {
+  const statement = db.prepare(
+    'INSERT INTO installments (sale_id, number, due_date, amount) VALUES (?, ?, ?, ?)',
+  );
+  for (const row of rows) {
+    statement.run(saleId, row.number, row.dueDate, row.amount);
+  }
+}
+
+/** Always ordered oldest first — payment allocation depends on this order. */
+export function listInstallmentsBySale(db: Db, saleId: number): InstallmentRow[] {
+  const rows = db
+    .prepare('SELECT * FROM installments WHERE sale_id = ? ORDER BY number')
+    .all(saleId) as RawInstallment[];
+  return rows.map(toInstallment);
+}
+
+export function updateInstallment(
+  db: Db,
+  id: number,
+  patch: { dueDate: IsoDate; amount: number },
+): void {
+  db.prepare('UPDATE installments SET due_date = ?, amount = ? WHERE id = ?').run(
+    patch.dueDate,
+    patch.amount,
+    id,
+  );
+}
+```
+
+- [ ] **Step 5: Run the sales test to verify it passes**
+
+Run: `npx vitest run src/main/repositories/sales.test.ts`
+Expected: PASS — 9 tests.
+
+- [ ] **Step 6: Write the failing payments test**
+
+Create `src/main/repositories/payments.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openInMemoryDatabase, type Db } from '../db/connection';
+import { runMigrations } from '../db/migrations';
+import { insertPerson } from './people';
+import { insertMotorcycle } from './motorcycles';
+import { insertSale } from './sales';
+import { insertInstallments, listInstallmentsBySale } from './installments';
+import {
+  insertPayment,
+  insertAllocations,
+  listPaymentsBySale,
+  listPaymentsByPerson,
+  allocatedByInstallmentId,
+  unappliedCredit,
+} from './payments';
+
+const NOW = '2026-08-22T10:00:00.000Z';
+let db: Db;
+let saleId: number;
+let customerId: number;
+let installmentIds: number[];
+
+beforeEach(() => {
+  db = openInMemoryDatabase();
+  runMigrations(db);
+
+  customerId = insertPerson(db, { name: 'Ali Raza' }, NOW);
+  const motorcycleId = insertMotorcycle(
+    db,
+    {
+      company: 'Honda',
+      model: 'CD70',
+      engineNo: 'ENG-1',
+      chassisNo: 'CHS-1',
+      costPrice: 150000,
+      salePrice: 185000,
+      acquiredOn: '2026-08-01',
+    },
+    NOW,
+  );
+  saleId = insertSale(
+    db,
+    {
+      khataNumber: '1042',
+      type: 'installment',
+      motorcycleId,
+      customerId,
+      salePrice: 185000,
+      advanceAmount: 40000,
+      openingBaqaya: 25500,
+      saleDate: '2026-08-05',
+      dueDay: 5,
+    },
+    NOW,
+  );
+  insertInstallments(db, saleId, [
+    { number: 1, dueDate: '2026-09-05', amount: 8500 },
+    { number: 2, dueDate: '2026-10-05', amount: 8500 },
+    { number: 3, dueDate: '2026-11-05', amount: 8500 },
+  ]);
+  installmentIds = listInstallmentsBySale(db, saleId).map((i) => i.id);
+});
+
+describe('payments repository', () => {
+  it('inserts a payment and reads it back', () => {
+    const id = insertPayment(db, {
+      saleId,
+      receiptNo: 'R-0001',
+      amount: 8500,
+      paidAt: '2026-09-05T14:30:00.000Z',
+      kind: 'installment',
+      method: 'cash',
+    });
+
+    const payments = listPaymentsBySale(db, saleId);
+    expect(payments).toHaveLength(1);
+    expect(payments[0].id).toBe(id);
+    expect(payments[0].receiptNo).toBe('R-0001');
+    expect(payments[0].kind).toBe('installment');
+    expect(payments[0].method).toBe('cash');
+  });
+
+  it('refuses a duplicate receipt number', () => {
+    const payment = {
+      saleId,
+      receiptNo: 'R-0001',
+      amount: 8500,
+      paidAt: '2026-09-05T14:30:00.000Z',
+      kind: 'installment' as const,
+      method: 'cash' as const,
+    };
+    insertPayment(db, payment);
+    expect(() => insertPayment(db, payment)).toThrow(/UNIQUE constraint failed/);
+  });
+
+  it('totals allocations per installment', () => {
+    const paymentId = insertPayment(db, {
+      saleId,
+      receiptNo: 'R-0001',
+      amount: 12000,
+      paidAt: '2026-09-05T14:30:00.000Z',
+      kind: 'installment',
+      method: 'cash',
+    });
+    insertAllocations(db, paymentId, [
+      { installmentId: installmentIds[0], amount: 8500 },
+      { installmentId: installmentIds[1], amount: 3500 },
+    ]);
+
+    expect(allocatedByInstallmentId(db, saleId)).toEqual({
+      [installmentIds[0]]: 8500,
+      [installmentIds[1]]: 3500,
+    });
+  });
+
+  it('adds up allocations from several payments to the same installment', () => {
+    const first = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 3000,
+      paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, first, [{ installmentId: installmentIds[0], amount: 3000 }]);
+
+    const second = insertPayment(db, {
+      saleId, receiptNo: 'R-0002', amount: 5500,
+      paidAt: '2026-09-20T11:00:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, second, [{ installmentId: installmentIds[0], amount: 5500 }]);
+
+    expect(allocatedByInstallmentId(db, saleId)[installmentIds[0]]).toBe(8500);
+  });
+
+  it('reports unapplied credit separately from installment allocations', () => {
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 30000,
+      paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [
+      { installmentId: installmentIds[0], amount: 8500 },
+      { installmentId: installmentIds[1], amount: 8500 },
+      { installmentId: installmentIds[2], amount: 8500 },
+      { installmentId: null, amount: 4500 },
+    ]);
+
+    expect(unappliedCredit(db, saleId)).toBe(4500);
+    expect(allocatedByInstallmentId(db, saleId)).toEqual({
+      [installmentIds[0]]: 8500,
+      [installmentIds[1]]: 8500,
+      [installmentIds[2]]: 8500,
+    });
+  });
+
+  it('reports zero credit when everything is allocated', () => {
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 8500,
+      paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [{ installmentId: installmentIds[0], amount: 8500 }]);
+
+    expect(unappliedCredit(db, saleId)).toBe(0);
+  });
+
+  it('lists payments oldest first so a ledger reads top to bottom', () => {
+    insertPayment(db, {
+      saleId, receiptNo: 'R-0002', amount: 8500,
+      paidAt: '2026-10-05T10:00:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 8500,
+      paidAt: '2026-09-05T10:00:00.000Z', kind: 'installment', method: 'cash',
+    });
+
+    expect(listPaymentsBySale(db, saleId).map((p) => p.receiptNo)).toEqual([
+      'R-0001',
+      'R-0002',
+    ]);
+  });
+
+  it('follows a person across every sale they hold', () => {
+    insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 8500,
+      paidAt: '2026-09-05T10:00:00.000Z', kind: 'installment', method: 'cash',
+    });
+
+    const secondBike = insertMotorcycle(
+      db,
+      {
+        company: 'Honda', model: 'CD70', engineNo: 'ENG-2', chassisNo: 'CHS-2',
+        costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+      },
+      NOW,
+    );
+    const secondSale = insertSale(
+      db,
+      {
+        khataNumber: '1043', type: 'cash', motorcycleId: secondBike, customerId,
+        salePrice: 185000, advanceAmount: 185000, openingBaqaya: 0,
+        saleDate: '2026-09-10',
+      },
+      NOW,
+    );
+    insertPayment(db, {
+      saleId: secondSale, receiptNo: 'R-0002', amount: 185000,
+      paidAt: '2026-09-10T10:00:00.000Z', kind: 'advance', method: 'cash',
+    });
+
+    expect(listPaymentsByPerson(db, customerId)).toHaveLength(2);
+  });
+});
+```
+
+- [ ] **Step 7: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/repositories/payments.test.ts`
+Expected: FAIL — cannot resolve `./payments`.
+
+- [ ] **Step 8: Write the payments repository**
+
+Create `src/main/repositories/payments.ts`:
+
+```ts
+import type { Db } from '../db/connection';
+import type { IsoTimestamp, PaymentKind, PaymentMethod } from '../domain/types';
+import type { AllocationDraft } from '../domain/allocation';
+
+export interface PaymentRow {
+  id: number;
+  saleId: number;
+  receiptNo: string;
+  amount: number;
+  paidAt: IsoTimestamp;
+  kind: PaymentKind;
+  method: PaymentMethod;
+  notes: string | null;
+}
+
+export interface NewPayment {
+  saleId: number;
+  receiptNo: string;
+  amount: number;
+  paidAt: IsoTimestamp;
+  kind: PaymentKind;
+  method: PaymentMethod;
+  notes?: string | null;
+}
+
+interface RawPayment {
+  id: number;
+  sale_id: number;
+  receipt_no: string;
+  amount: number;
+  paid_at: string;
+  kind: PaymentKind;
+  method: PaymentMethod;
+  notes: string | null;
+}
+
+function toPayment(raw: RawPayment): PaymentRow {
+  return {
+    id: raw.id,
+    saleId: raw.sale_id,
+    receiptNo: raw.receipt_no,
+    amount: raw.amount,
+    paidAt: raw.paid_at,
+    kind: raw.kind,
+    method: raw.method,
+    notes: raw.notes,
+  };
+}
+
+export function insertPayment(db: Db, payment: NewPayment): number {
+  const result = db
+    .prepare(
+      `INSERT INTO payments (sale_id, receipt_no, amount, paid_at, kind, method, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      payment.saleId,
+      payment.receiptNo,
+      payment.amount,
+      payment.paidAt,
+      payment.kind,
+      payment.method,
+      payment.notes ?? null,
+    );
+  return Number(result.lastInsertRowid);
+}
+
+export function insertAllocations(
+  db: Db,
+  paymentId: number,
+  drafts: AllocationDraft[],
+): void {
+  const statement = db.prepare(
+    'INSERT INTO allocations (payment_id, installment_id, amount) VALUES (?, ?, ?)',
+  );
+  for (const draft of drafts) {
+    statement.run(paymentId, draft.installmentId, draft.amount);
+  }
+}
+
+export function listPaymentsBySale(db: Db, saleId: number): PaymentRow[] {
+  const rows = db
+    .prepare('SELECT * FROM payments WHERE sale_id = ? ORDER BY paid_at, id')
+    .all(saleId) as RawPayment[];
+  return rows.map(toPayment);
+}
+
+/** Payment history follows the person, not the sale (PRD section 9). */
+export function listPaymentsByPerson(db: Db, personId: number): PaymentRow[] {
+  const rows = db
+    .prepare(
+      `SELECT p.* FROM payments p
+       JOIN sales s ON s.id = p.sale_id
+       WHERE s.customer_id = ?
+       ORDER BY p.paid_at, p.id`,
+    )
+    .all(personId) as RawPayment[];
+  return rows.map(toPayment);
+}
+
+export function allocatedByInstallmentId(db: Db, saleId: number): Record<number, number> {
+  const rows = db
+    .prepare(
+      `SELECT a.installment_id AS installmentId, SUM(a.amount) AS total
+       FROM allocations a
+       JOIN payments p ON p.id = a.payment_id
+       WHERE p.sale_id = ? AND a.installment_id IS NOT NULL
+       GROUP BY a.installment_id`,
+    )
+    .all(saleId) as { installmentId: number; total: number }[];
+
+  const totals: Record<number, number> = {};
+  for (const row of rows) {
+    totals[row.installmentId] = row.total;
+  }
+  return totals;
+}
+
+/** Allocations with a null installment are money not yet applied to any row. */
+export function unappliedCredit(db: Db, saleId: number): number {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(SUM(a.amount), 0) AS total
+       FROM allocations a
+       JOIN payments p ON p.id = a.payment_id
+       WHERE p.sale_id = ? AND a.installment_id IS NULL`,
+    )
+    .get(saleId) as { total: number };
+  return row.total;
+}
+```
+
+- [ ] **Step 9: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/repositories`
+Expected: PASS — 29 tests.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add src/main/repositories/sales.ts src/main/repositories/sales.test.ts src/main/repositories/installments.ts src/main/repositories/payments.ts src/main/repositories/payments.test.ts
+git commit -m "feat: sales, installments and payments repositories"
+```
+
+---
+
+## Task 9: Settings and receipt numbering
+
+**Files:**
+- Create: `src/main/repositories/settings.ts`
+- Test: `src/main/repositories/settings.test.ts`
+
+**Interfaces:**
+- Consumes: `Db` from `db/connection`.
+- Produces, from `src/main/repositories/settings.ts`:
+
+```ts
+const DEFAULT_SETTINGS: Record<string, string>   // seeded on first run
+getSetting(db: Db, key: string): string
+setSetting(db: Db, key: string, value: string): void
+getAllSettings(db: Db): Record<string, string>
+seedDefaultSettings(db: Db): void
+nextReceiptNumber(db: Db): string
+```
+
+Keys: `showroom_name`, `showroom_address`, `showroom_phone`, `receipt_prefix` (default `R-`), `receipt_counter` (default `0`), `defaulter_threshold` (default `2`), `backup_folder` (default empty), `backup_retention` (default `60`).
+
+`nextReceiptNumber` increments the counter and returns the formatted number. It must be called **inside the caller's transaction** so a failed payment cannot consume a number.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/main/repositories/settings.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openInMemoryDatabase, type Db } from '../db/connection';
+import { runMigrations } from '../db/migrations';
+import {
+  seedDefaultSettings,
+  getSetting,
+  setSetting,
+  getAllSettings,
+  nextReceiptNumber,
+} from './settings';
+
+let db: Db;
+
+beforeEach(() => {
+  db = openInMemoryDatabase();
+  runMigrations(db);
+  seedDefaultSettings(db);
+});
+
+describe('settings repository', () => {
+  it('seeds the defaulter threshold at 2', () => {
+    expect(getSetting(db, 'defaulter_threshold')).toBe('2');
+  });
+
+  it('seeds the receipt prefix and counter', () => {
+    expect(getSetting(db, 'receipt_prefix')).toBe('R-');
+    expect(getSetting(db, 'receipt_counter')).toBe('0');
+  });
+
+  it('seeds backup retention at 60', () => {
+    expect(getSetting(db, 'backup_retention')).toBe('60');
+  });
+
+  it('overwrites a value', () => {
+    setSetting(db, 'defaulter_threshold', '3');
+    expect(getSetting(db, 'defaulter_threshold')).toBe('3');
+  });
+
+  it('does not clobber existing values when seeded again', () => {
+    setSetting(db, 'receipt_prefix', 'RCP-');
+    seedDefaultSettings(db);
+    expect(getSetting(db, 'receipt_prefix')).toBe('RCP-');
+  });
+
+  it('throws for an unknown key rather than returning undefined', () => {
+    expect(() => getSetting(db, 'nonsense')).toThrow('Unknown setting "nonsense"');
+  });
+
+  it('returns every setting as a map', () => {
+    const all = getAllSettings(db);
+    expect(all.receipt_prefix).toBe('R-');
+    expect(all.defaulter_threshold).toBe('2');
+  });
+});
+
+describe('nextReceiptNumber', () => {
+  it('starts at one and pads to four digits', () => {
+    expect(nextReceiptNumber(db)).toBe('R-0001');
+  });
+
+  it('increments on each call', () => {
+    expect(nextReceiptNumber(db)).toBe('R-0001');
+    expect(nextReceiptNumber(db)).toBe('R-0002');
+    expect(nextReceiptNumber(db)).toBe('R-0003');
+  });
+
+  it('honours a changed prefix', () => {
+    setSetting(db, 'receipt_prefix', 'RCP-');
+    expect(nextReceiptNumber(db)).toBe('RCP-0001');
+  });
+
+  it('keeps counting past four digits', () => {
+    setSetting(db, 'receipt_counter', '9999');
+    expect(nextReceiptNumber(db)).toBe('R-10000');
+  });
+
+  it('consumes no number when the surrounding transaction rolls back', () => {
+    expect(nextReceiptNumber(db)).toBe('R-0001');
+
+    expect(() =>
+      db.transaction(() => {
+        nextReceiptNumber(db);
+        throw new Error('payment failed');
+      })(),
+    ).toThrow('payment failed');
+
+    // R-0002 was rolled back, so the next real payment gets it.
+    expect(nextReceiptNumber(db)).toBe('R-0002');
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/repositories/settings.test.ts`
+Expected: FAIL — cannot resolve `./settings`.
+
+- [ ] **Step 3: Write the settings repository**
+
+Create `src/main/repositories/settings.ts`:
+
+```ts
+import type { Db } from '../db/connection';
+
+export const DEFAULT_SETTINGS: Record<string, string> = {
+  showroom_name: '',
+  showroom_address: '',
+  showroom_phone: '',
+  receipt_prefix: 'R-',
+  receipt_counter: '0',
+  defaulter_threshold: '2',
+  backup_folder: '',
+  backup_retention: '60',
+};
+
+/** Insert-if-absent, so re-running never clobbers what the owner has set. */
+export function seedDefaultSettings(db: Db): void {
+  const statement = db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING',
+  );
+  for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+    statement.run(key, value);
+  }
+}
+
+export function getSetting(db: Db, key: string): string {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as
+    | { value: string }
+    | undefined;
+  if (!row) {
+    throw new Error(`Unknown setting "${key}"`);
+  }
+  return row.value;
+}
+
+export function setSetting(db: Db, key: string, value: string): void {
+  db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  ).run(key, value);
+}
+
+export function getAllSettings(db: Db): Record<string, string> {
+  const rows = db.prepare('SELECT key, value FROM settings').all() as {
+    key: string;
+    value: string;
+  }[];
+  const all: Record<string, string> = {};
+  for (const row of rows) {
+    all[row.key] = row.value;
+  }
+  return all;
+}
+
+/**
+ * Must be called inside the caller's transaction. If the payment insert fails,
+ * the counter increment rolls back with it, so no number is ever burned on a
+ * payment that did not save, and no two payments can share one.
+ */
+export function nextReceiptNumber(db: Db): string {
+  const counter = Number(getSetting(db, 'receipt_counter')) + 1;
+  setSetting(db, 'receipt_counter', String(counter));
+  return `${getSetting(db, 'receipt_prefix')}${String(counter).padStart(4, '0')}`;
+}
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/repositories/settings.test.ts`
+Expected: PASS — 12 tests.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/main/repositories/settings.ts src/main/repositories/settings.test.ts
+git commit -m "feat: settings store and transaction-safe receipt numbering"
+```
+
+---
+
+## Task 10: Search index
+
+**Files:**
+- Create: `src/main/repositories/searchIndex.ts`
+- Test: `src/main/repositories/searchIndex.test.ts`
+
+**Interfaces:**
+- Consumes: `Db` from `db/connection`.
+- Produces, from `src/main/repositories/searchIndex.ts`:
+
+```ts
+type SearchEntity = 'person' | 'motorcycle' | 'sale' | 'payment';
+interface SearchHit { entity: SearchEntity; entityId: number; saleId: number | null; label: string }
+interface IndexEntry { entity: SearchEntity; entityId: number; saleId: number | null;
+  label: string; terms: (string | null | undefined)[] }
+indexEntity(db: Db, entry: IndexEntry): void
+searchIndex(db: Db, query: string, limit?: number): SearchHit[]
+```
+
+`indexEntity` replaces every existing row for that entity id, so re-indexing after an edit never leaves stale terms. Terms are normalised to lowercase with punctuation stripped, so `61101-1234567-1` is found by typing `611011234567` or `1234567`.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/main/repositories/searchIndex.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openInMemoryDatabase, type Db } from '../db/connection';
+import { runMigrations } from '../db/migrations';
+import { indexEntity, searchIndex } from './searchIndex';
+
+let db: Db;
+
+beforeEach(() => {
+  db = openInMemoryDatabase();
+  runMigrations(db);
+
+  indexEntity(db, {
+    entity: 'person',
+    entityId: 1,
+    saleId: null,
+    label: 'Ali Raza',
+    terms: ['Ali Raza', '61101-1234567-1', '0300-1234567'],
+  });
+  indexEntity(db, {
+    entity: 'motorcycle',
+    entityId: 2,
+    saleId: null,
+    label: 'Honda CD70 — ENG-9981',
+    terms: ['ENG-9981', 'CHS-4471'],
+  });
+  indexEntity(db, {
+    entity: 'sale',
+    entityId: 3,
+    saleId: 3,
+    label: 'Khata 1042 — Ali Raza',
+    terms: ['1042'],
+  });
+});
+
+describe('searchIndex', () => {
+  it('finds a person by name', () => {
+    const hits = searchIndex(db, 'Ali');
+    expect(hits).toHaveLength(1);
+    expect(hits[0].label).toBe('Ali Raza');
+    expect(hits[0].entity).toBe('person');
+  });
+
+  it('is case insensitive', () => {
+    expect(searchIndex(db, 'ali raza')).toHaveLength(1);
+  });
+
+  it('finds a CNIC typed with dashes', () => {
+    expect(searchIndex(db, '61101-1234567-1')).toHaveLength(1);
+  });
+
+  it('finds a CNIC typed without dashes', () => {
+    expect(searchIndex(db, '6110112345671')).toHaveLength(1);
+  });
+
+  it('finds a person by part of their CNIC', () => {
+    expect(searchIndex(db, '1234567')).toHaveLength(1);
+  });
+
+  it('finds a motorcycle by engine number', () => {
+    const hits = searchIndex(db, 'ENG-9981');
+    expect(hits[0].entity).toBe('motorcycle');
+    expect(hits[0].entityId).toBe(2);
+  });
+
+  it('finds a motorcycle by chassis number', () => {
+    expect(searchIndex(db, 'CHS-4471')).toHaveLength(1);
+  });
+
+  it('finds a sale by khata number and carries the sale id for navigation', () => {
+    const hits = searchIndex(db, '1042');
+    expect(hits[0].entity).toBe('sale');
+    expect(hits[0].saleId).toBe(3);
+  });
+
+  it('returns nothing for a query that matches nothing', () => {
+    expect(searchIndex(db, 'zzzz')).toEqual([]);
+  });
+
+  it('returns nothing for a blank query', () => {
+    expect(searchIndex(db, '   ')).toEqual([]);
+  });
+
+  it('replaces old terms when an entity is re-indexed', () => {
+    indexEntity(db, {
+      entity: 'person',
+      entityId: 1,
+      saleId: null,
+      label: 'Ali Raza Khan',
+      terms: ['Ali Raza Khan', '61101-1234567-1'],
+    });
+
+    expect(searchIndex(db, '0300-1234567')).toEqual([]);
+    expect(searchIndex(db, 'Khan')[0].label).toBe('Ali Raza Khan');
+  });
+
+  it('returns one hit per entity even when several terms match', () => {
+    expect(searchIndex(db, 'a')).toHaveLength(
+      new Set(searchIndex(db, 'a').map((h) => `${h.entity}:${h.entityId}`)).size,
+    );
+  });
+
+  it('ignores null and undefined terms', () => {
+    indexEntity(db, {
+      entity: 'person',
+      entityId: 4,
+      saleId: null,
+      label: 'No Phone',
+      terms: ['No Phone', null, undefined],
+    });
+    expect(searchIndex(db, 'No Phone')).toHaveLength(1);
+  });
+
+  it('respects the result limit', () => {
+    for (let i = 10; i < 40; i += 1) {
+      indexEntity(db, {
+        entity: 'person', entityId: i, saleId: null,
+        label: `Customer ${i}`, terms: [`Customer ${i}`],
+      });
+    }
+    expect(searchIndex(db, 'Customer', 5)).toHaveLength(5);
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/repositories/searchIndex.test.ts`
+Expected: FAIL — cannot resolve `./searchIndex`.
+
+- [ ] **Step 3: Write the search index repository**
+
+Create `src/main/repositories/searchIndex.ts`:
+
+```ts
+import type { Db } from '../db/connection';
+
+export type SearchEntity = 'person' | 'motorcycle' | 'sale' | 'payment';
+
+export interface SearchHit {
+  entity: SearchEntity;
+  entityId: number;
+  saleId: number | null;
+  label: string;
+}
+
+export interface IndexEntry {
+  entity: SearchEntity;
+  entityId: number;
+  saleId: number | null;
+  label: string;
+  terms: (string | null | undefined)[];
+}
+
+/**
+ * Lowercase and strip punctuation, so a CNIC stored as 61101-1234567-1 is
+ * found by typing it with dashes, without dashes, or by any fragment.
+ */
+function normalise(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+export function indexEntity(db: Db, entry: IndexEntry): void {
+  db.prepare('DELETE FROM search_index WHERE entity = ? AND entity_id = ?').run(
+    entry.entity,
+    entry.entityId,
+  );
+
+  const statement = db.prepare(
+    'INSERT INTO search_index (entity, entity_id, sale_id, term, label) VALUES (?, ?, ?, ?, ?)',
+  );
+
+  for (const term of entry.terms) {
+    if (!term) continue;
+    const normalised = normalise(term);
+    if (!normalised) continue;
+    statement.run(entry.entity, entry.entityId, entry.saleId, normalised, entry.label);
+  }
+}
+
+export function searchIndex(db: Db, query: string, limit = 50): SearchHit[] {
+  const needle = normalise(query);
+  if (!needle) return [];
+
+  const rows = db
+    .prepare(
+      `SELECT entity, entity_id AS entityId, sale_id AS saleId, label
+       FROM search_index
+       WHERE term LIKE ?
+       GROUP BY entity, entity_id
+       ORDER BY label
+       LIMIT ?`,
+    )
+    .all(`%${needle}%`, limit) as SearchHit[];
+
+  return rows;
+}
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/repositories`
+Expected: PASS — 55 tests across five repository files.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/main/repositories/searchIndex.ts src/main/repositories/searchIndex.test.ts
+git commit -m "feat: maintained search index across people, stock, sales and payments"
+```
+
+---

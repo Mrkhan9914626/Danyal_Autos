@@ -208,8 +208,14 @@ The schedule is generated one of two ways, whichever the user supplies:
   `r = B − nA` is greater than zero, append a final row of `r`.
   *Example: B = 145,000, A = 8,500 → seventeen rows of 8,500 plus a final row of 5,500.*
 - **By number of installments `n`:** produce `n` rows. The first `n − 1` rows carry
-  `A = ceil(B / n)` rounded up to the nearest rupee; the final row carries `B − (n − 1)A`,
-  absorbing the difference.
+  `A = floor(B / n)`; the final row carries `B − (n − 1)A`, absorbing the difference and so
+  always the largest row.
+  *Example: B = 145,000, n = 18 → seventeen rows of 8,055 plus a final row of 8,065.*
+
+  `floor` rather than `ceil` matters: with `ceil`, `(n − 1) × A` can exceed `B` and the final row
+  goes negative (B = 10, n = 9 gives eight rows of 2 and a final row of −6). With `floor` the
+  final row is never smaller than the others. Generating by count requires `n ≤ B` so that every
+  row is at least one rupee; the app rejects a larger `n`.
 
 Due dates run monthly from the first due date on the sale's `due_day`. Where a month is shorter
 than `due_day` (e.g. day 31 in June), the due date clamps to the last day of that month.
