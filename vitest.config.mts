@@ -4,5 +4,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    environmentMatchGlobs: [['src/renderer/**', 'jsdom']],
+    setupFiles: ['./vitest.setup.ts'],
   },
 });

@@ -1,0 +1,69 @@
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --line: #dfe3e8;
+  --text: #16202c;
+  --muted: #5d6b7a;
+  --accent: #1b64c4;
+  --paid: #157a4a;
+  --partial: #9a6b00;
+  --due: #40506180;
+  --overdue: #b3261e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app { display: grid; grid-template-columns: 208px 1fr; min-height: 100vh; }
+
+.nav { background: var(--panel); border-right: 1px solid var(--line); padding: 16px 10px; }
+.brand { font-weight: 700; font-size: 18px; padding: 4px 10px 16px; }
+.nav-item {
+  display: block; width: 100%; text-align: left; padding: 9px 10px; margin-bottom: 2px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text);
+  font-size: 14px; cursor: pointer;
+}
+.nav-item:hover { background: var(--bg); }
+.nav-item-active { background: var(--accent); color: #fff; }
+
+.main { padding: 22px 26px; }
+h2 { margin: 0 0 16px; font-size: 20px; }
+.empty { color: var(--muted); }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+th { color: var(--muted); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.field { display: block; margin-bottom: 12px; }
+.field-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.field-hint { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+input, select, textarea {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 6px; font-size: 14px; font-family: inherit; background: #fff;
+}
+
+button.primary {
+  background: var(--accent); color: #fff; border: 0; border-radius: 6px;
+  padding: 9px 16px; font-size: 14px; cursor: pointer;
+}
+button.primary:disabled { opacity: 0.5; cursor: default; }
+
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
+.pill-paid { background: var(--paid); }
+.pill-partial { background: var(--partial); }
+.pill-due { background: var(--due); }
+.pill-overdue { background: var(--overdue); }
+
+.money { font-variant-numeric: tabular-nums; }
+.error { color: var(--overdue); font-size: 13px; margin-top: 8px; }
+.row { display: flex; gap: 14px; }
+.row > * { flex: 1; }
