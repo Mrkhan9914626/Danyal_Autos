@@ -3588,8 +3588,496 @@ git commit -m "feat: end-to-end walkthrough for collections, extensions and sett
 
 ---
 
+## Task 12: Customer lifetime history
+
+**Files:**
+- Create: `src/main/services/customerHistory.ts`
+- Modify: `src/main/ipc/schemas.ts`, `src/main/ipc/index.ts`, `src/main/preload.ts`, `src/renderer/ipc.ts`, `src/renderer/testing/mockApi.ts`, `src/renderer/screens/Account.tsx`
+- Test: `src/main/services/customerHistory.test.ts`, `src/renderer/screens/Account.test.tsx` (extend)
+
+**Interfaces:**
+- Consumes: `listPaymentsByPerson` from `repositories/payments` (built and tested in Phase 1 Task 8, not yet exposed anywhere); `listSales`; `getAccount`.
+- Produces, from `src/main/services/customerHistory.ts`:
+
+```ts
+interface PriorContract { saleId: number; khataNumber: string; type: SaleType;
+  motorcycle: string; saleDate: IsoDate; salePrice: number; outstanding: number;
+  isComplete: boolean; latePaymentCount: number; extensionCount: number }
+interface CustomerHistory { personId: number; name: string;
+  contracts: PriorContract[]; totalPaid: number; totalOutstanding: number;
+  everDefaulted: boolean }
+getCustomerHistory(db: Db, personId: number, today: IsoDate): CustomerHistory
+```
+
+This is PRD section 9: history is keyed to the **person**, not the sale, so a returning customer's previous behaviour is visible when assessing them for another motorcycle. `latePaymentCount` counts installments that were overdue at some point — an installment carrying an extension was, by definition, chased.
+
+- [ ] **Step 1: Write the failing service test**
+
+Create `src/main/services/customerHistory.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openInMemoryDatabase, type Db } from '../db/connection';
+import { runMigrations } from '../db/migrations';
+import { seedDefaultSettings } from '../repositories/settings';
+import { listInstallmentsBySale } from '../repositories/installments';
+import { createPerson } from './people';
+import { addMotorcycleBatch } from './stock';
+import { createSale } from './sales';
+import { recordPayment } from './payments';
+import { grantInstallmentExtension } from './collections';
+import { getCustomerHistory } from './customerHistory';
+
+const NOW = '2026-08-05T10:00:00.000Z';
+let db: Db;
+let bikeIds: number[];
+let customerId: number;
+
+beforeEach(() => {
+  db = openInMemoryDatabase();
+  runMigrations(db);
+  seedDefaultSettings(db);
+
+  bikeIds = addMotorcycleBatch(
+    db,
+    {
+      company: 'Honda', model: 'CD70',
+      costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+    },
+    [
+      { engineNo: 'ENG-1', chassisNo: 'CHS-1' },
+      { engineNo: 'ENG-2', chassisNo: 'CHS-2' },
+    ],
+    NOW,
+  );
+  customerId = createPerson(db, { name: 'Repeat Customer' }, NOW);
+});
+
+function firstSale(): number {
+  return createSale(
+    db,
+    {
+      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0], customerId,
+      salePrice: 185000, advanceAmount: 160000, saleDate: '2026-08-05', method: 'cash',
+      firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
+    },
+    NOW,
+  ).saleId;
+}
+
+describe('getCustomerHistory', () => {
+  it('names the person', () => {
+    firstSale();
+    expect(getCustomerHistory(db, customerId, '2026-09-06').name).toBe('Repeat Customer');
+  });
+
+  it('lists one contract after one purchase', () => {
+    firstSale();
+    const history = getCustomerHistory(db, customerId, '2026-09-06');
+
+    expect(history.contracts).toHaveLength(1);
+    expect(history.contracts[0].khataNumber).toBe('1042');
+    expect(history.contracts[0].motorcycle).toBe('Honda CD70');
+  });
+
+  it('follows the person onto a second purchase', () => {
+    firstSale();
+    createSale(
+      db,
+      {
+        khataNumber: '1043', type: 'cash', motorcycleId: bikeIds[1], customerId,
+        salePrice: 185000, advanceAmount: 185000, saleDate: '2027-01-10', method: 'cash',
+      },
+      '2027-01-10T10:00:00.000Z',
+    );
+
+    const history = getCustomerHistory(db, customerId, '2027-01-11');
+    expect(history.contracts.map((c) => c.khataNumber).sort()).toEqual(['1042', '1043']);
+  });
+
+  it('totals what the person has ever paid across every contract', () => {
+    const saleId = firstSale();
+    recordPayment(
+      db, { saleId, amount: 8500, method: 'cash', paidAt: '2026-09-05T10:00:00.000Z' }, '2026-09-05',
+    );
+
+    // 160,000 advance plus 8,500 installment.
+    expect(getCustomerHistory(db, customerId, '2026-09-06').totalPaid).toBe(168500);
+  });
+
+  it('totals what the person still owes across every contract', () => {
+    firstSale();
+    expect(getCustomerHistory(db, customerId, '2026-09-06').totalOutstanding).toBe(25000);
+  });
+
+  it('marks a contract complete once settled', () => {
+    const saleId = firstSale();
+    recordPayment(
+      db, { saleId, amount: 25000, method: 'cash', paidAt: '2026-09-05T10:00:00.000Z' }, '2026-09-05',
+    );
+
+    expect(getCustomerHistory(db, customerId, '2026-09-06').contracts[0].isComplete).toBe(true);
+  });
+
+  it('counts installments that went overdue as late payments', () => {
+    firstSale();
+    // By 20 November all three installments have passed unpaid.
+    expect(getCustomerHistory(db, customerId, '2026-11-20').contracts[0].latePaymentCount).toBe(3);
+  });
+
+  it('counts an extended installment as one that was chased', () => {
+    const saleId = firstSale();
+    const [first] = listInstallmentsBySale(db, saleId);
+    grantInstallmentExtension(db, { installmentId: first.id, newDueDate: '2027-06-05' }, '2026-09-04');
+
+    const contract = getCustomerHistory(db, customerId, '2026-11-20').contracts[0];
+    expect(contract.extensionCount).toBe(1);
+    // Extended, so no longer overdue, but the extension itself is the record.
+    expect(contract.latePaymentCount).toBe(2);
+  });
+
+  it('flags a person who has ever been a defaulter', () => {
+    firstSale();
+    expect(getCustomerHistory(db, customerId, '2026-11-20').everDefaulted).toBe(true);
+  });
+
+  it('does not flag a person who has always paid on time', () => {
+    const saleId = firstSale();
+    recordPayment(
+      db, { saleId, amount: 25000, method: 'cash', paidAt: '2026-09-01T10:00:00.000Z' }, '2026-09-01',
+    );
+
+    expect(getCustomerHistory(db, customerId, '2026-11-20').everDefaulted).toBe(false);
+  });
+
+  it('returns an empty history for someone who has never bought', () => {
+    const guarantorOnly = createPerson(db, { name: 'Guarantor Only' }, NOW);
+    const history = getCustomerHistory(db, guarantorOnly, '2026-09-06');
+
+    expect(history.contracts).toEqual([]);
+    expect(history.totalPaid).toBe(0);
+    expect(history.everDefaulted).toBe(false);
+  });
+
+  it('throws for an unknown person', () => {
+    expect(() => getCustomerHistory(db, 999, '2026-09-06')).toThrow('Person 999 not found');
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/services/customerHistory.test.ts`
+Expected: FAIL — cannot resolve `./customerHistory`.
+
+- [ ] **Step 3: Write the service**
+
+Create `src/main/services/customerHistory.ts`:
+
+```ts
+import type { Db } from '../db/connection';
+import type { IsoDate, SaleType } from '../domain/types';
+import { sumRupees } from '../domain/money';
+import { listSales } from '../repositories/sales';
+import { listPaymentsByPerson } from '../repositories/payments';
+import { findPersonById } from '../repositories/people';
+import { listExtensionsBySale } from '../repositories/extensions';
+import { getAccount } from './payments';
+
+export interface PriorContract {
+  saleId: number;
+  khataNumber: string;
+  type: SaleType;
+  motorcycle: string;
+  saleDate: IsoDate;
+  salePrice: number;
+  outstanding: number;
+  isComplete: boolean;
+  latePaymentCount: number;
+  extensionCount: number;
+}
+
+export interface CustomerHistory {
+  personId: number;
+  name: string;
+  contracts: PriorContract[];
+  totalPaid: number;
+  totalOutstanding: number;
+  everDefaulted: boolean;
+}
+
+/**
+ * PRD section 9: history belongs to the person, not the sale, so a returning
+ * customer's previous behaviour is visible when assessing them for another
+ * motorcycle. This is why customers and guarantors share one `people` table.
+ */
+export function getCustomerHistory(
+  db: Db,
+  personId: number,
+  today: IsoDate,
+): CustomerHistory {
+  const person = findPersonById(db, personId);
+  if (!person) {
+    throw new Error(`Person ${personId} not found`);
+  }
+
+  const contracts: PriorContract[] = [];
+  let everDefaulted = false;
+
+  for (const sale of listSales(db)) {
+    if (sale.customerId !== personId) continue;
+
+    const account = getAccount(db, sale.id, today);
+    if (account.isDefaulter) {
+      everDefaulted = true;
+    }
+
+    contracts.push({
+      saleId: sale.id,
+      khataNumber: sale.khataNumber,
+      type: sale.type,
+      motorcycle: `${account.motorcycle.company} ${account.motorcycle.model}`,
+      saleDate: sale.saleDate,
+      salePrice: sale.salePrice,
+      outstanding: account.outstanding,
+      isComplete: account.isComplete,
+      latePaymentCount: account.installments.filter((i) => i.status === 'overdue').length,
+      extensionCount: listExtensionsBySale(db, sale.id).length,
+    });
+  }
+
+  return {
+    personId,
+    name: person.name,
+    contracts,
+    totalPaid: sumRupees(
+      listPaymentsByPerson(db, personId)
+        .filter((p) => p.kind !== 'opening_balance')
+        .map((p) => p.amount),
+    ),
+    totalOutstanding: sumRupees(contracts.map((c) => c.outstanding)),
+    everDefaulted,
+  };
+}
+```
+
+- [ ] **Step 4: Register the channel**
+
+In `src/main/ipc/index.ts`, add the import and handler:
+
+```ts
+import { getCustomerHistory } from '../services/customerHistory';
+```
+
+```ts
+  handle('people:history', schemas.personIdSchema, ({ personId }) =>
+    getCustomerHistory(db, personId, today()),
+  );
+```
+
+In `src/main/preload.ts`:
+
+```ts
+  customerHistory: (payload: unknown) => ipcRenderer.invoke('people:history', payload),
+```
+
+In `src/renderer/ipc.ts`:
+
+```ts
+import type { CustomerHistory } from '../main/services/customerHistory';
+```
+
+```ts
+  customerHistory(payload: { personId: number }): Promise<CustomerHistory>;
+```
+
+In `src/renderer/testing/mockApi.ts`:
+
+```ts
+    customerHistory: vi.fn().mockResolvedValue({
+      personId: 11, name: 'Ali Raza', contracts: [],
+      totalPaid: 0, totalOutstanding: 0, everDefaulted: false,
+    }),
+```
+
+- [ ] **Step 5: Write the failing screen test**
+
+Append to `src/renderer/screens/Account.test.tsx`:
+
+```tsx
+describe('Account screen customer history', () => {
+  const history = {
+    personId: 11,
+    name: 'Ali Raza',
+    totalPaid: 168500,
+    totalOutstanding: 14000,
+    everDefaulted: true,
+    contracts: [
+      {
+        saleId: 1, khataNumber: '1042', type: 'installment' as const,
+        motorcycle: 'Honda CD70', saleDate: '2026-08-05', salePrice: 185000,
+        outstanding: 14000, isComplete: false, latePaymentCount: 2, extensionCount: 1,
+      },
+      {
+        saleId: 9, khataNumber: '0988', type: 'cash' as const,
+        motorcycle: 'Honda CD70', saleDate: '2024-03-11', salePrice: 160000,
+        outstanding: 0, isComplete: true, latePaymentCount: 0, extensionCount: 0,
+      },
+    ],
+  };
+
+  it("lists the customer's previous contracts", async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('0988')).toBeInTheDocument();
+    expect(screen.getByText('2024-03-11')).toBeInTheDocument();
+  });
+
+  it('shows lifetime totals', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Rs 168,500')).toBeInTheDocument();
+  });
+
+  it('warns that this customer has defaulted before', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/has been a defaulter before/)).toBeInTheDocument();
+  });
+
+  it('shows late payments and extensions per contract', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+    await screen.findByText('0988');
+
+    // Two late, one extension on the current contract.
+    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(screen.getAllByText('1').length).toBeGreaterThan(0);
+  });
+
+  it('says so for a first-time customer', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue({
+        ...history, contracts: [], totalPaid: 0, totalOutstanding: 0, everDefaulted: false,
+      }),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/first purchase/)).toBeInTheDocument();
+  });
+});
+```
+
+- [ ] **Step 6: Add the panel to the Account screen**
+
+In `src/renderer/screens/Account.tsx`, add the import and state:
+
+```tsx
+import type { CustomerHistory } from '../../main/services/customerHistory';
+```
+
+```tsx
+  const [history, setHistory] = useState<CustomerHistory | null>(null);
+```
+
+Extend `reload`:
+
+```tsx
+  const reload = useCallback(async () => {
+    const account = await api.getAccount({ saleId });
+    setView(account);
+    setCalls(await api.callHistory({ saleId }));
+    setHistory(await api.customerHistory({ personId: account.customer.id }));
+  }, [saleId]);
+```
+
+Add the panel before the closing fragment:
+
+```tsx
+      {history && (
+        <div className="panel">
+          <h3>Customer History</h3>
+
+          {history.everDefaulted && (
+            <p className="error">This customer has been a defaulter before.</p>
+          )}
+
+          <div className="row">
+            <div>
+              <div className="field-label">Paid With Us, All Time</div>
+              <strong><Money amount={history.totalPaid} /></strong>
+            </div>
+            <div>
+              <div className="field-label">Still Owed, All Contracts</div>
+              <strong><Money amount={history.totalOutstanding} /></strong>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Khata</th><th>Date</th><th>Motorcycle</th>
+                <th className="num">Price</th><th className="num">Late</th>
+                <th className="num">Extensions</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.contracts.map((contract) => (
+                <tr key={contract.saleId}>
+                  <td>{contract.khataNumber}</td>
+                  <td>{contract.saleDate}</td>
+                  <td>{contract.motorcycle}</td>
+                  <td className="num"><Money amount={contract.salePrice} /></td>
+                  <td className="num">{contract.latePaymentCount}</td>
+                  <td className="num">{contract.extensionCount}</td>
+                  <td>{contract.isComplete ? 'Settled' : 'Active'}</td>
+                </tr>
+              ))}
+              {history.contracts.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="empty">
+                    This is the customer's first purchase.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+```
+
+- [ ] **Step 7: Run the tests to verify they pass**
+
+Run: `npx vitest run`
+Expected: PASS — 12 service tests and 5 screen tests added.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add src/main/services/customerHistory.ts src/main/services/customerHistory.test.ts src/main/ipc src/main/preload.ts src/renderer/ipc.ts src/renderer/testing/mockApi.ts src/renderer/screens/Account.tsx src/renderer/screens/Account.test.tsx
+git commit -m "feat: customer lifetime history across contracts (PRD section 9)"
+```
+
+---
+
 ## Phase 2 done
 
-The showroom can now see who owes money, chase them, record what was said, grant extensions, quiet an alert without losing the debt, reconcile a day's takings, and keep a permanent record of finished contracts.
+The showroom can now see who owes money, chase them, record what was said, grant extensions, quiet an alert without losing the debt, reconcile a day's takings, keep a permanent record of finished contracts, and check a returning customer's payment behaviour before selling to them again.
 
 Still missing: the financial dashboard and contract printing (Phase 3), and backup and import (Phase 4). **There is still no backup, so a Phase 2 build must not hold real showroom data.**

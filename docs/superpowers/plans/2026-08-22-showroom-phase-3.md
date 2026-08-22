@@ -1069,7 +1069,7 @@ import type { PersonRow } from '../repositories/people';
 import { getAllSettings } from '../repositories/settings';
 import { listInstallmentsBySale } from '../repositories/installments';
 import { imageExists, resolveImagePath } from '../files/images';
-import { getAccount } from './../services/payments';
+import { getAccount } from '../services/payments';
 import { renderContractHtml, type ContractPerson } from './contractTemplate';
 
 function today(): string {
