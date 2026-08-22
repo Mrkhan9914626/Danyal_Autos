@@ -23,7 +23,7 @@ Decisions taken during design:
 | Access control | None | Single trusted user on one PC. |
 | Printing | In scope | Payment receipts and sale contracts. |
 | Importing existing records | In scope | Phase 4, ahead of go-live. |
-| Customer photos and CNIC images | **Deferred** | The showroom is not collecting images for now. CNIC *numbers* are still recorded. See §11. |
+| Customer images | **CNIC front only** | One image per person. Profile photographs and CNIC back images are deferred — see §11. |
 | Backup destination | Google Drive for Desktop sync folder | Zero authentication code; Google's own client handles upload retry and offline queueing. |
 | Backup trigger | Manual button, plus automatically on app close | The owner can back up at any moment; the automatic one is a safety net for when they forget. |
 
@@ -49,6 +49,7 @@ business logic and issues no SQL; it calls the main process over a typed IPC bri
 │   domain/       pure functions; zero I/O              │
 │   repositories/ one per aggregate; sole caller of db/ │
 │   db/           schema, migrations, the only SQL      │
+│   files/        CNIC front images on disk             │
 │   printing/     HTML template → Chromium print        │
 │   backup/       snapshot / restore                    │
 └──────────────────────────────────────────────────────┘
@@ -68,6 +69,9 @@ business logic and issues no SQL; it calls the main process over a typed IPC bri
   extensions, calls). Accepts and returns domain objects. The only module permitted to call `db/`.
 - **`db/`** — schema definition, versioned migrations, connection management. The only module
   containing SQL.
+- **`files/`** — accepts an incoming image, normalises it, and writes it to the app-data image
+  directory under a name derived from the person's id. Stores a *relative* path in the database,
+  never an absolute one, so a database restored onto a different PC still resolves its images.
 - **`printing/`** — renders an HTML template with data and prints it via a hidden `BrowserWindow`.
 - **`backup/`** — snapshot creation and restore.
 
@@ -101,8 +105,8 @@ into a separate monthly table that could drift from the ledger.
 people                       motorcycles
  ├ name, phone, address       ├ company, model, colour
  ├ cnic                       ├ engine_no  (unique)
- └ notes                      ├ chassis_no (unique)
-        │                     ├ cost_price, sale_price
+ ├ cnic_front_path (nullable) ├ chassis_no (unique)
+ └ notes                      ├ cost_price, sale_price
         │                     ├ stock_status: available | sold
         │                     ├ chit_status:  pending   | received
         │                     └ acquired_on
@@ -304,7 +308,7 @@ money collected before the system existed and would otherwise inflate the first 
 | --- | --- | --- |
 | Dashboard | §10 | Expected profit, capital tied up, daily and monthly collections, monthly history |
 | Stock | §2, §3 | Inventory list and filters, batch entry, chit-pending view |
-| New Sale | §1, §4 | Cash / installment / Muddat; customer and guarantor details |
+| New Sale | §1, §4 | Cash / installment / Muddat; customer and guarantor details and CNIC front image |
 | Account | §1, §9 | One sale in full: schedule, payments, person, motorcycle, history |
 | Record Payment | §8 | Fast payment entry; prints the receipt |
 | Collections | §6, §7 | Defaulters, due soon, extensions, call log, dismissals |
@@ -336,8 +340,10 @@ Two templates in scope:
 
 - **Payment receipt** — showroom header, receipt number, date and time, customer, khata number,
   amount received, remaining baqaya. Printed from Record Payment.
-- **Sale contract** — motorcycle details, customer and guarantor details including CNIC numbers,
-  sale price, advance, baqaya, and the full payment schedule. Printed from the Account screen.
+- **Sale contract** — motorcycle details, customer and guarantor details including CNIC numbers
+  and their CNIC front images where present, sale price, advance, baqaya, and the full payment
+  schedule. Printed from the Account screen. A missing image simply leaves its space blank; it
+  never blocks printing.
 
 Receipt numbers come from a counter and prefix held in Settings, and are assigned **inside the
 same database transaction that saves the payment**. Two payments therefore cannot share a number,
@@ -362,11 +368,52 @@ all income reporting.
 Import runs inside a transaction and reports a per-row summary. A file with any invalid row is
 rejected in full rather than partially applied.
 
-### 6.3 Backup
+### 6.3 CNIC image capture and storage
 
-Because the system stores no images, a backup is one thing only: the SQLite database. A snapshot
-is therefore a single timestamped zip of a few megabytes, produced using SQLite's own backup
-mechanism so the copy is never captured mid-write.
+One image per person: the front of the CNIC. It is **optional**, and a sale is never blocked by a
+missing one — the showroom must be able to record a contract when the scanner is down or the card
+is not to hand.
+
+**Getting an image in.** Three routes, all cheap because Chromium provides them:
+
+- **Browse** — a normal file picker. Covers scanners and any image already on the PC.
+- **Drag and drop** onto the image box.
+- **Ctrl+V paste** — the one that matters most in practice. If the customer sent their CNIC over
+  WhatsApp, the owner copies it from WhatsApp Web and pastes it straight in, with no saving,
+  no Downloads folder, and no picking the wrong file.
+
+Webcam capture is deliberately not in Phase 1. It is the only route needing real camera code, and
+it can be added later without disturbing anything else if the showroom wants it.
+
+**Normalising on the way in.** A phone photo of a CNIC is 3–4 MB. On import the app resizes it to
+1600px on the long edge and re-encodes it as JPEG, landing around 200 KB — still comfortably
+readable, roughly 20× smaller. This is what keeps the image library and its backup manageable.
+Whatever format arrives (JPEG, PNG, HEIC from a phone), what gets stored is a JPEG.
+
+**Replacing.** A blurred scan gets retaken. Replacing a person's image is an action on the person
+record and does not require editing any sale. The old file is overwritten.
+
+**Tracking what's missing.** Because the image is optional, the Stock screen's chit-pending
+pattern is reused for people: a filter lists every person on an active sale with no CNIC image, so
+nothing is quietly forgotten. Same habit, same place, no new concept for staff to learn.
+
+### 6.4 Backup
+
+Two kinds of data are backed up, and they are handled differently because they behave
+differently.
+
+**The database changes constantly and is small.** Every backup writes a fresh timestamped zip of
+it — a few megabytes — produced using SQLite's own backup mechanism so the copy is never captured
+mid-write.
+
+**CNIC images never change and are comparatively large.** A saved scan is never edited, so
+re-copying it on every backup would upload the same unchanging files indefinitely. Instead each
+image is copied to the destination **once**, the first time a backup runs after it was saved, and
+then left alone. In practice a backup copies the handful of images added since the last one —
+usually none — and pruning never touches them.
+
+At roughly 200 KB per person this stays small: even a thousand customers is about 200 MB of
+images, uploaded once over the life of the showroom rather than nightly.
 
 The destination is a folder chosen in Settings, expected to be the **Google Drive for Desktop**
 sync folder on the showroom PC (for example `C:\Users\<user>\My Drive\ShowroomBackup\`). Google
@@ -378,21 +425,27 @@ retry logic of its own.
 **Two triggers:**
 
 - **The Backup button**, prominent in Settings, run by the owner whenever they want. It reports
-  plainly when it finishes: the file written, its size, and the time.
+  plainly when it finishes: the database file written, its size, how many new images were copied,
+  and the time.
 - **Automatically on app close**, as a safety net for the times nobody remembers to press it.
 
-Snapshots being a few megabytes each makes retention effectively free, so the default is to keep
-the most recent **sixty** — roughly two months of daily use — with older ones pruned. The count is
-configurable in Settings.
+Database snapshots being a few megabytes each makes retention effectively free, so the default is
+to keep the most recent **sixty** — roughly two months of daily use — with older ones pruned. The
+count is configurable in Settings. Images are never pruned; there is only ever one copy of each.
 
 One consequence of a sync folder is worth stating plainly: deleting an old snapshot there also
 removes it from Google Drive, so the retained count is the showroom's actual recovery history
 rather than local housekeeping. Sixty small files is cheap enough that this should never bind. The
 app never prunes a file it did not itself create.
 
-Restore is initiated from Settings: choose a snapshot, confirm, and the app replaces its database
-and restarts. The current database is snapshotted immediately beforehand, so a restore chosen by
-mistake is itself reversible.
+Restore is initiated from Settings: choose a snapshot, confirm, and the app copies back any images
+it is missing, replaces its database, and restarts. The current database is snapshotted
+immediately beforehand, so a restore chosen by mistake is itself reversible.
+
+A restored database may reference an image that is absent — if, say, the destination folder was
+cleared by hand. That is not treated as an error: the person record loads normally and shows a
+placeholder where the scan would be, and the person appears in the missing-image list so it can
+be recaptured.
 
 Settings displays the timestamp of the last snapshot written and warns if it exceeds seven days.
 That is the app's only available signal that backups may have stopped — it can confirm it wrote
@@ -408,6 +461,10 @@ the file, but not that Google uploaded it.
   domain code runs. Invalid input never reaches the rules.
 - **Constraints in the database.** Uniqueness for khata, engine, chassis and receipt numbers is a
   database constraint. Duplicates are impossible rather than merely guarded against.
+- **Images.** The file is written to disk before its path is saved, so a crash leaves an orphaned
+  file rather than a database row pointing at nothing. An orphan is harmless. A missing file
+  renders a placeholder and lists the person as needing a scan; it never fails a screen or a
+  printout.
 - **Unexpected failures.** Written to a rotating log file in the app-data directory and surfaced
   as a readable message including the log's location. No blank window, no silent failure.
 - **Migrations.** Run on startup inside a transaction. A snapshot is taken before any migration.
@@ -437,10 +494,10 @@ Vitest is the test runner.
 
 Each phase ends with something the showroom could use.
 
-**Phase 1 — The spine.** Project setup, database and migrations, people, stock with batch entry,
-all three sale types, schedule generation, payment recording with allocation, the Account screen,
-universal search, and receipt printing. Receipt printing belongs here because a payment that
-cannot produce a receipt is not usable in a real showroom.
+**Phase 1 — The spine.** Project setup, database and migrations, people with CNIC front image
+capture, stock with batch entry, all three sale types, schedule generation, payment recording with
+allocation, the Account screen, universal search, and receipt printing. Receipt printing belongs
+here because a payment that cannot produce a receipt is not usable in a real showroom.
 
 **Phase 2 — Collections.** Defaulter panel, due alerts, per-installment extensions, collection
 call tracking, alert dismissal, Daily Activity, Completed Sales.
@@ -472,18 +529,20 @@ Recorded so they can be checked against the showroom rather than discovered late
 
 ## 11. Deferred scope
 
-**Customer and guarantor images — deferred, not dropped.**
+**Profile photographs and CNIC back images — deferred, not dropped.**
 
-PRD §1 requires a profile photograph and CNIC front and back images for each customer and
-guarantor. The showroom does not want to collect images for now, so none of it is built: no image
-capture, no image storage, no `files/` module, and no image columns on `people`. CNIC *numbers*
-are still recorded and searchable, as are name, phone and address.
+PRD §1 requires a profile photograph plus CNIC front *and* back images for each customer and
+guarantor. The showroom has agreed to collect the **CNIC front only**, so that is what is built.
+No profile photo, no CNIC back: no columns for them, no capture controls, no unused fields added
+in anticipation.
 
-No unused columns are added in anticipation. When images are wanted, the work is a schema
-migration adding the paths, a `files/` module, capture controls on the person form, and a change
-to how backup works — because at that point a backup is no longer just the database, and the
-size question examined during design becomes live again. The migration system exists from Phase 1
-precisely so this kind of change is routine.
+Adding them later is deliberately cheap, because the hard parts already exist. `files/`, the
+image normalisation, the capture controls, the missing-image list and the copy-once backup are
+all built in Phase 1 for the one image. Extending to three is a schema migration adding two
+nullable paths and reusing the same components on the person form. Nothing structural changes.
 
-This is the one place the system knowingly falls short of the PRD, and it is recorded here so it
-is a decision on the record rather than an omission discovered later.
+Webcam capture is also deferred, for the same reason — the other three input routes cover every
+current workflow, and camera code is the only part that would be new.
+
+These are the places the system knowingly falls short of the PRD, recorded here so they are
+decisions on the record rather than omissions discovered later.
