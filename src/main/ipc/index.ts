@@ -16,6 +16,7 @@ import { recordPayment, getAccount } from '../services/payments';
 import { searchIndex } from '../repositories/searchIndex';
 import { getAllSettings, setSetting } from '../repositories/settings';
 import { storeCnicImage } from '../files/images';
+import { printReceipt } from '../printing/receipt';
 
 export interface IpcContext {
   db: Db;
@@ -112,5 +113,7 @@ export function registerIpcHandlers(context: IpcContext): void {
     setSetting(db, key, value),
   );
 
-  // Task 17 adds: handle('print:receipt', ...)
+  handle('print:receipt', schemas.printReceiptSchema, ({ paymentId }) =>
+    printReceipt(db, paymentId),
+  );
 }
