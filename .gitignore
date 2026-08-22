@@ -46,3 +46,6 @@ Desktop.ini
 
 # SDD scratch workspace (ledger, briefs, review packages)
 .superpowers/
+
+# Claude Code local tooling cache (plugins, skills) — not project source
+.claude/
