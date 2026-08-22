@@ -23,7 +23,7 @@ function withDates(amounts: number[], firstDueDate: IsoDate): ScheduleRow[] {
 }
 
 /**
- * Seventeen rows of 8,500 plus a final row of 5,500 for a baqaya of 150,000.
+ * Seventeen rows of 8,500 plus a final row of 500 for a baqaya of 145,000.
  * The showroom agrees a monthly figure; the remainder lands at the end.
  */
 export function generateScheduleByAmount(
