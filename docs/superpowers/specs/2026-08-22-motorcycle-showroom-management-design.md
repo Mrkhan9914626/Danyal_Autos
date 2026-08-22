@@ -206,7 +206,7 @@ The schedule is generated one of two ways, whichever the user supplies:
 
 - **By installment amount `A`:** produce `n = floor(B / A)` rows of `A`. If a remainder
   `r = B − nA` is greater than zero, append a final row of `r`.
-  *Example: B = 145,000, A = 8,500 → seventeen rows of 8,500 plus a final row of 5,500.*
+  *Example: B = 145,000, A = 8,500 → seventeen rows of 8,500 (144,500) plus a final row of 500.*
 - **By number of installments `n`:** produce `n` rows. The first `n − 1` rows carry
   `A = floor(B / n)`; the final row carries `B − (n − 1)A`, absorbing the difference and so
   always the largest row.

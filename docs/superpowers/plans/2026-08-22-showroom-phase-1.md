@@ -467,11 +467,12 @@ import { sumRupees } from './money';
 
 describe('generateScheduleByAmount', () => {
   it('produces whole installments plus a smaller final row for the remainder', () => {
+    // 17 x 8,500 = 144,500, leaving a remainder of 500.
     const rows = generateScheduleByAmount(145000, 8500, '2026-09-05');
     expect(rows).toHaveLength(18);
     expect(rows[0]).toEqual({ number: 1, dueDate: '2026-09-05', amount: 8500 });
     expect(rows[16]).toEqual({ number: 17, dueDate: '2028-01-05', amount: 8500 });
-    expect(rows[17]).toEqual({ number: 18, dueDate: '2028-02-05', amount: 5500 });
+    expect(rows[17]).toEqual({ number: 18, dueDate: '2028-02-05', amount: 500 });
   });
 
   it('always sums to the baqaya', () => {
@@ -3530,7 +3531,8 @@ describe('createSale — installment', () => {
     expect(rows).toHaveLength(18);
     expect(rows[0].amount).toBe(8500);
     expect(rows[0].dueDate).toBe('2026-09-05');
-    expect(rows[17].amount).toBe(5500);
+    // 145,000 baqaya: 17 x 8,500 = 144,500, remainder 500.
+    expect(rows[17].amount).toBe(500);
   });
 
   it('generates the schedule from an installment count instead', () => {
