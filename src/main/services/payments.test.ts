@@ -157,6 +157,20 @@ describe('recordPayment', () => {
       ),
     ).toThrow('Payment must be at least 1 rupee');
   });
+
+  it('rejects a negative payment and burns no receipt number', () => {
+    const before = getSetting(db, 'receipt_counter');
+
+    expect(() =>
+      recordPayment(
+        db,
+        { saleId, amount: -100, method: 'cash', paidAt: '2026-09-05T10:00:00.000Z' },
+        TODAY,
+      ),
+    ).toThrow('Payment must be at least 1 rupee');
+
+    expect(getSetting(db, 'receipt_counter')).toBe(before);
+  });
 });
 
 describe('getAccount', () => {
