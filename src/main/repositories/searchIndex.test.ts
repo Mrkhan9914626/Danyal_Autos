@@ -93,10 +93,19 @@ describe('searchIndex', () => {
     expect(searchIndex(db, 'Khan')[0].label).toBe('Ali Raza Khan');
   });
 
-  it('returns one hit per entity even when several terms match', () => {
-    expect(searchIndex(db, 'a')).toHaveLength(
-      new Set(searchIndex(db, 'a').map((h) => `${h.entity}:${h.entityId}`)).size,
-    );
+  it('returns one hit per entity even when several of its terms match', () => {
+    indexEntity(db, {
+      entity: 'person',
+      entityId: 5,
+      saleId: null,
+      label: 'Amir Ali',
+      // Both terms contain "ali" — without GROUP BY this yields two rows.
+      terms: ['Amir Ali', 'ali-lane-house-7'],
+    });
+
+    const hits = searchIndex(db, 'ali');
+    const personHits = hits.filter((h) => h.entity === 'person' && h.entityId === 5);
+    expect(personHits).toHaveLength(1);
   });
 
   it('ignores null and undefined terms', () => {
