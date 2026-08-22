@@ -1,0 +1,31 @@
+import { vi } from 'vitest';
+import type { ShowroomApi } from '../ipc';
+
+/**
+ * Installs a fake `window.showroom`. Every method resolves with an empty
+ * result unless a test overrides it, so a screen test only states what it
+ * cares about.
+ */
+export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomApi {
+  const api: ShowroomApi = {
+    listStock: vi.fn().mockResolvedValue([]),
+    addStockBatch: vi.fn().mockResolvedValue([1]),
+    receiveChit: vi.fn().mockResolvedValue(undefined),
+    createPerson: vi.fn().mockResolvedValue(1),
+    getPerson: vi.fn().mockResolvedValue(null),
+    peopleNeedingImage: vi.fn().mockResolvedValue([]),
+    attachCnicImage: vi.fn().mockResolvedValue({ relativePath: 'images/person-1.jpg', bytes: 1024 }),
+    createSale: vi.fn().mockResolvedValue({ saleId: 1, khataNumber: '1042', advanceReceiptNo: 'R-0001' }),
+    editInstallment: vi.fn().mockResolvedValue(undefined),
+    recordPayment: vi.fn().mockResolvedValue({ paymentId: 1, receiptNo: 'R-0002', account: null }),
+    getAccount: vi.fn().mockResolvedValue(null),
+    search: vi.fn().mockResolvedValue([]),
+    getSettings: vi.fn().mockResolvedValue({}),
+    setSetting: vi.fn().mockResolvedValue(undefined),
+    printReceipt: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+
+  (window as unknown as { showroom: ShowroomApi }).showroom = api;
+  return api;
+}

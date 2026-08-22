@@ -43,4 +43,8 @@ declare global {
   }
 }
 
-export const api: ShowroomApi = window.showroom;
+export const api: ShowroomApi = new Proxy({} as ShowroomApi, {
+  get(target, prop) {
+    return (window.showroom as any)[prop];
+  },
+});
