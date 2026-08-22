@@ -3461,7 +3461,7 @@ Create `src/main/services/sales.test.ts`:
 import { describe, it, expect, beforeEach } from 'vitest';
 import { openInMemoryDatabase, type Db } from '../db/connection';
 import { runMigrations } from '../db/migrations';
-import { seedDefaultSettings } from '../repositories/settings';
+import { seedDefaultSettings, setSetting } from '../repositories/settings';
 import { findMotorcycleById } from '../repositories/motorcycles';
 import { findSaleById, findSaleByKhata } from '../repositories/sales';
 import { listInstallmentsBySale } from '../repositories/installments';
@@ -3628,6 +3628,37 @@ describe('createSale — installment', () => {
     // The second bike must still be available and no orphan payment created.
     expect(findMotorcycleById(db, secondBike)!.stockStatus).toBe('available');
     expect(listPaymentsBySale(db, 2)).toHaveLength(0);
+  });
+
+  it('rolls back the schedule and the stock change when a later step fails', () => {
+    // The duplicate-khata test above fails on the transaction's *first*
+    // statement, so control flow alone explains the clean state — it proves
+    // nothing about rollback. This one forces a failure at the *last* step,
+    // after the sale, its schedule and the stock change have all been written.
+    createSale(db, installmentSale(), NOW); // issues receipt R-0001
+
+    const [secondBike] = addMotorcycleBatch(
+      db,
+      {
+        company: 'Honda', model: 'CD70',
+        costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+      },
+      [{ engineNo: 'ENG-2', chassisNo: 'CHS-2' }],
+      NOW,
+    );
+
+    // Rewind the counter so the next advance re-requests R-0001 and collides
+    // with the receipt already issued, tripping receipt_no's UNIQUE constraint
+    // inside insertPayment.
+    setSetting(db, 'receipt_counter', '0');
+
+    expect(() =>
+      createSale(db, installmentSale({ khataNumber: '1099', motorcycleId: secondBike }), NOW),
+    ).toThrow(/UNIQUE constraint failed/);
+
+    // Writes that had already succeeded inside the transaction must be undone.
+    expect(findSaleByKhata(db, '1099')).toBeNull();
+    expect(findMotorcycleById(db, secondBike)!.stockStatus).toBe('available');
   });
 });
 
@@ -3822,7 +3853,7 @@ export function createSale(
     let advanceReceiptNo: string | null = null;
     if (input.advanceAmount > 0) {
       advanceReceiptNo = nextReceiptNumber(db);
-      insertPayment(db, {
+      const advancePaymentId = insertPayment(db, {
         saleId,
         receiptNo: advanceReceiptNo,
         amount: input.advanceAmount,
@@ -3832,7 +3863,10 @@ export function createSale(
       });
       indexEntity(db, {
         entity: 'payment',
-        entityId: saleId,
+        // The payment's own id, never the sale's. `indexEntity` deletes by
+        // (entity, entity_id), so using saleId here would wipe the index row
+        // of whichever real payment happens to share that number.
+        entityId: advancePaymentId,
         saleId,
         label: `Receipt ${advanceReceiptNo} — Khata ${input.khataNumber}`,
         terms: [advanceReceiptNo],
