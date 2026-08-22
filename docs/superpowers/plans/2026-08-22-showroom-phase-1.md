@@ -5928,7 +5928,15 @@ git commit -m "feat: React shell, navigation and shared money/status components"
 
 The batch form takes shared details once, then a textarea of `engineNo,chassisNo` lines — which is how a staff member pastes a delivery note.
 
-- [ ] **Step 1: Write the shared test double**
+- [ ] **Step 1: Install user-event**
+
+Every screen test from here on drives the UI the way a person would, so install it before writing the first one.
+
+```bash
+npm install --save-dev @testing-library/user-event
+```
+
+- [ ] **Step 2: Write the shared test double**
 
 Create `src/renderer/testing/mockApi.ts`:
 
@@ -5966,7 +5974,7 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
 }
 ```
 
-- [ ] **Step 2: Write the failing screen test**
+- [ ] **Step 3: Write the failing screen test**
 
 Create `src/renderer/screens/Stock.test.tsx`:
 
@@ -6125,16 +6133,10 @@ describe('Stock screen', () => {
 });
 ```
 
-- [ ] **Step 3: Run the test to verify it fails**
+- [ ] **Step 4: Run the test to verify it fails**
 
 Run: `npx vitest run src/renderer/screens/Stock.test.tsx`
 Expected: FAIL — cannot resolve `./Stock`.
-
-- [ ] **Step 4: Install user-event**
-
-```bash
-npm install --save-dev @testing-library/user-event
-```
 
 - [ ] **Step 5: Write the Stock screen**
 
@@ -6912,3 +6914,1465 @@ git commit -m "feat: new sale screen for cash, installment and Muddat with CNIC 
 ```
 
 ---
+
+## Task 21: Account screen
+
+**Files:**
+- Create: `src/renderer/screens/Account.tsx`
+- Test: `src/renderer/screens/Account.test.tsx`
+
+**Interfaces:**
+- Consumes: `api`, `Money`, `StatusPill`, `Field`; `AccountView` from `main/services/payments`.
+- Produces: `<Account saleId={number} />`.
+
+Shows the contract, the motorcycle, both people, the full schedule with derived statuses, the payment ledger, and — for a Muddat plan — inline editing of any schedule row.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/renderer/screens/Account.test.tsx`:
+
+```tsx
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { installMockApi } from '../testing/mockApi';
+import { Account } from './Account';
+
+function accountView(overrides: Record<string, unknown> = {}) {
+  return {
+    sale: {
+      id: 1, khataNumber: '1042', type: 'installment', motorcycleId: 7, customerId: 11,
+      guarantorId: 12, salePrice: 185000, advanceAmount: 40000, openingBaqaya: 145000,
+      saleDate: '2026-08-05', dueDay: 5, notes: null, createdAt: '2026-08-05T10:00:00.000Z',
+    },
+    motorcycle: {
+      id: 7, company: 'Honda', model: 'CD70', colour: 'Red',
+      engineNo: 'ENG-1', chassisNo: 'CHS-1', costPrice: 150000, salePrice: 185000,
+      stockStatus: 'sold', chitStatus: 'pending',
+      acquiredOn: '2026-08-01', createdAt: '2026-08-01T10:00:00.000Z',
+    },
+    customer: {
+      id: 11, name: 'Ali Raza', phone: '0300-1234567', address: null,
+      cnic: '61101-1234567-1', cnicFrontPath: 'images/person-11.jpg',
+      notes: null, createdAt: '2026-08-05T10:00:00.000Z',
+    },
+    guarantor: {
+      id: 12, name: 'Guarantor Sahib', phone: null, address: null,
+      cnic: null, cnicFrontPath: null, notes: null, createdAt: '2026-08-05T10:00:00.000Z',
+    },
+    payments: [
+      {
+        id: 1, saleId: 1, receiptNo: 'R-0001', amount: 40000,
+        paidAt: '2026-08-05T10:00:00.000Z', kind: 'advance', method: 'cash', notes: null,
+      },
+      {
+        id: 2, saleId: 1, receiptNo: 'R-0002', amount: 3000,
+        paidAt: '2026-09-12T10:00:00.000Z', kind: 'installment', method: 'cash', notes: null,
+      },
+    ],
+    installments: [
+      {
+        id: 101, number: 1, dueDate: '2026-09-05', effectiveDueDate: '2026-09-05',
+        amount: 8500, allocated: 3000, shortfall: 5500, status: 'overdue', isExtended: false,
+      },
+      {
+        id: 102, number: 2, dueDate: '2026-10-05', effectiveDueDate: '2026-10-05',
+        amount: 8500, allocated: 0, shortfall: 8500, status: 'due', isExtended: false,
+      },
+    ],
+    scheduleTotal: 17000,
+    totalAllocated: 3000,
+    outstanding: 14000,
+    unappliedCredit: 0,
+    missedCount: 1,
+    isDefaulter: false,
+    isComplete: false,
+    nextDue: null,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('Account screen', () => {
+  it('shows the khata number and customer', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Khata 1042')).toBeInTheDocument();
+    expect(screen.getByText('Ali Raza')).toBeInTheDocument();
+  });
+
+  it('shows the motorcycle and its guarantor', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/Honda CD70/)).toBeInTheDocument();
+    expect(screen.getByText('ENG-1')).toBeInTheDocument();
+    expect(screen.getByText('Guarantor Sahib')).toBeInTheDocument();
+  });
+
+  it('labels the outstanding balance Baqaya Raqam', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Baqaya Raqam')).toBeInTheDocument();
+    expect(screen.getByText('Rs 14,000')).toBeInTheDocument();
+  });
+
+  it('shows each installment with its derived status', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Overdue')).toBeInTheDocument();
+    expect(screen.getByText('Due')).toBeInTheDocument();
+  });
+
+  it('shows the shortfall on a partly paid installment', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Rs 5,500')).toBeInTheDocument();
+  });
+
+  it('lists the payment ledger including the advance', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('R-0001')).toBeInTheDocument();
+    expect(screen.getByText('R-0002')).toBeInTheDocument();
+    expect(screen.getByText('Advance')).toBeInTheDocument();
+  });
+
+  it('flags a defaulter account', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView({ isDefaulter: true, missedCount: 2 })),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/Defaulter/)).toBeInTheDocument();
+    expect(screen.getByText(/2 missed/)).toBeInTheDocument();
+  });
+
+  it('shows a completed account as settled', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(
+        accountView({ isComplete: true, outstanding: 0, missedCount: 0 }),
+      ),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Settled')).toBeInTheDocument();
+  });
+
+  it('shows unapplied credit when the customer has paid ahead', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView({ unappliedCredit: 7500 })),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/Credit in hand/)).toBeInTheDocument();
+    expect(screen.getByText('Rs 7,500')).toBeInTheDocument();
+  });
+
+  it('offers no schedule editing on an installment sale', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('edits one row of a Muddat schedule', async () => {
+    const view = accountView();
+    view.sale.type = 'muddat';
+    const editInstallment = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(view), editInstallment });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const amount = screen.getByLabelText('Amount for installment 1');
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '15000');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(editInstallment).toHaveBeenCalledWith({
+        installmentId: 101, dueDate: '2026-09-05', amount: 15000,
+      });
+    });
+  });
+
+  it('warns when a Muddat schedule no longer sums to the baqaya', async () => {
+    const view = accountView({ scheduleTotal: 20000 });
+    view.sale.type = 'muddat';
+    view.sale.openingBaqaya = 17000;
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(view) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/Schedule total .* differs from Baqaya Raqam/)).toBeInTheDocument();
+  });
+
+  it('shows a placeholder when a CNIC image is missing', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('No CNIC image')).toBeInTheDocument();
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/renderer/screens/Account.test.tsx`
+Expected: FAIL — cannot resolve `./Account`.
+
+- [ ] **Step 3: Write the Account screen**
+
+Create `src/renderer/screens/Account.tsx`:
+
+```tsx
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../ipc';
+import { Money } from '../components/Money';
+import { StatusPill } from '../components/StatusPill';
+import type { AccountView } from '../../main/services/payments';
+import type { PersonRow } from '../../main/repositories/people';
+
+const KIND_LABELS: Record<string, string> = {
+  advance: 'Advance',
+  installment: 'Installment',
+  opening_balance: 'Opening Balance',
+};
+
+function Person({ role, person }: { role: string; person: PersonRow | null }): JSX.Element {
+  if (!person) {
+    return (
+      <div>
+        <div className="field-label">{role}</div>
+        <div className="empty">None</div>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <div className="field-label">{role}</div>
+      <div><strong>{person.name}</strong></div>
+      {person.cnic && <div className="field-hint">{person.cnic}</div>}
+      {person.phone && <div className="field-hint">{person.phone}</div>}
+      {!person.cnicFrontPath && <div className="field-hint">No CNIC image</div>}
+    </div>
+  );
+}
+
+export function Account({ saleId }: { saleId: number }): JSX.Element {
+  const [view, setView] = useState<AccountView | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draftDate, setDraftDate] = useState('');
+  const [draftAmount, setDraftAmount] = useState('');
+
+  const reload = useCallback(async () => {
+    setView(await api.getAccount({ saleId }));
+  }, [saleId]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  if (!view) return <p className="empty">Loading…</p>;
+
+  const isMuddat = view.sale.type === 'muddat';
+  const scheduleMismatch = isMuddat && view.scheduleTotal !== view.sale.openingBaqaya;
+
+  async function saveRow(installmentId: number): Promise<void> {
+    await api.editInstallment({
+      installmentId,
+      dueDate: draftDate,
+      amount: Number(draftAmount),
+    });
+    setEditing(null);
+    await reload();
+  }
+
+  return (
+    <>
+      <h2>Khata {view.sale.khataNumber}</h2>
+
+      <div className="panel">
+        <div className="row">
+          <Person role="Customer" person={view.customer} />
+          <Person role="Guarantor" person={view.guarantor} />
+          <div>
+            <div className="field-label">Motorcycle</div>
+            <div><strong>{view.motorcycle.company} {view.motorcycle.model}</strong></div>
+            <div className="field-hint">{view.motorcycle.engineNo}</div>
+            <div className="field-hint">{view.motorcycle.chassisNo}</div>
+            <div className="field-hint">
+              Chit {view.motorcycle.chitStatus === 'received' ? 'received' : 'pending'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="row">
+          <div>
+            <div className="field-label">Sale Price</div>
+            <Money amount={view.sale.salePrice} />
+          </div>
+          <div>
+            <div className="field-label">Advance</div>
+            <Money amount={view.sale.advanceAmount} />
+          </div>
+          <div>
+            <div className="field-label">Baqaya Raqam</div>
+            <strong><Money amount={view.outstanding} /></strong>
+          </div>
+          <div>
+            <div className="field-label">Status</div>
+            {view.isComplete ? (
+              <strong>Settled</strong>
+            ) : view.isDefaulter ? (
+              <strong className="error">Defaulter — {view.missedCount} missed</strong>
+            ) : (
+              <span>{view.missedCount} missed</span>
+            )}
+          </div>
+        </div>
+
+        {view.unappliedCredit > 0 && (
+          <p className="field-hint">
+            Credit in hand: <Money amount={view.unappliedCredit} />
+          </p>
+        )}
+        {scheduleMismatch && (
+          <p className="error">
+            Schedule total (Rs {view.scheduleTotal.toLocaleString('en-PK')}) differs from
+            Baqaya Raqam (Rs {view.sale.openingBaqaya.toLocaleString('en-PK')}).
+          </p>
+        )}
+      </div>
+
+      {view.installments.length > 0 && (
+        <div className="panel">
+          <h3>Payment Schedule</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>Due Date</th>
+                <th className="num">Amount</th><th className="num">Paid</th>
+                <th className="num">Shortfall</th><th>Status</th>
+                {isMuddat && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {view.installments.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.number}</td>
+                  <td>
+                    {editing === row.id ? (
+                      <input
+                        aria-label={`Due date for installment ${row.number}`}
+                        value={draftDate}
+                        onChange={(e) => setDraftDate(e.target.value)}
+                      />
+                    ) : (
+                      <>
+                        {row.effectiveDueDate}
+                        {row.isExtended && <span className="field-hint"> (extended)</span>}
+                      </>
+                    )}
+                  </td>
+                  <td className="num">
+                    {editing === row.id ? (
+                      <input
+                        aria-label={`Amount for installment ${row.number}`}
+                        value={draftAmount}
+                        onChange={(e) => setDraftAmount(e.target.value)}
+                      />
+                    ) : (
+                      <Money amount={row.amount} />
+                    )}
+                  </td>
+                  <td className="num"><Money amount={row.allocated} /></td>
+                  <td className="num">
+                    {row.shortfall > 0 ? <Money amount={row.shortfall} /> : '—'}
+                  </td>
+                  <td><StatusPill status={row.status} /></td>
+                  {isMuddat && (
+                    <td>
+                      {editing === row.id ? (
+                        <button onClick={() => void saveRow(row.id)}>Save</button>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setEditing(row.id);
+                            setDraftDate(row.dueDate);
+                            setDraftAmount(String(row.amount));
+                          }}
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="panel">
+        <h3>Payment History</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Receipt No</th><th>Date</th><th>Type</th>
+              <th>Method</th><th className="num">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.payments.map((payment) => (
+              <tr key={payment.id}>
+                <td>{payment.receiptNo}</td>
+                <td>{payment.paidAt.slice(0, 10)}</td>
+                <td>{KIND_LABELS[payment.kind]}</td>
+                <td>{payment.method}</td>
+                <td className="num"><Money amount={payment.amount} /></td>
+              </tr>
+            ))}
+            {view.payments.length === 0 && (
+              <tr><td colSpan={5} className="empty">No payments recorded yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+```
+
+- [ ] **Step 4: Run the test to verify it passes**
+
+Run: `npx vitest run src/renderer/screens/Account.test.tsx`
+Expected: PASS — 13 tests.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/renderer/screens/Account.tsx src/renderer/screens/Account.test.tsx
+git commit -m "feat: account screen with schedule, ledger and Muddat row editing"
+```
+
+---
+
+## Task 22: Record Payment screen
+
+**Files:**
+- Create: `src/renderer/screens/RecordPayment.tsx`
+- Test: `src/renderer/screens/RecordPayment.test.tsx`
+
+**Interfaces:**
+- Consumes: `api`, `Money`, `Field`.
+- Produces: `<RecordPayment onOpenAccount={(saleId: number) => void} />`.
+
+Search for the account, enter the amount, save. The receipt prints straight after, because a payment with no receipt is not usable at a counter.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/renderer/screens/RecordPayment.test.tsx`:
+
+```tsx
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { installMockApi } from '../testing/mockApi';
+import { RecordPayment } from './RecordPayment';
+
+const hits = [
+  { entity: 'sale' as const, entityId: 1, saleId: 1, label: 'Khata 1042 — Ali Raza' },
+];
+
+const afterPayment = {
+  paymentId: 9,
+  receiptNo: 'R-0007',
+  account: {
+    sale: { khataNumber: '1042' },
+    customer: { name: 'Ali Raza' },
+    outstanding: 92500,
+    isComplete: false,
+  },
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('RecordPayment screen', () => {
+  it('searches for the account to pay against', async () => {
+    const search = vi.fn().mockResolvedValue(hits);
+    installMockApi({ search });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+
+    await waitFor(() => expect(search).toHaveBeenCalledWith({ query: '1042' }));
+    expect(await screen.findByText('Khata 1042 — Ali Raza')).toBeInTheDocument();
+  });
+
+  it('records a payment against the chosen account', async () => {
+    const recordPayment = vi.fn().mockResolvedValue(afterPayment);
+    installMockApi({ search: vi.fn().mockResolvedValue(hits), recordPayment });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+
+    await waitFor(() => {
+      expect(recordPayment).toHaveBeenCalledWith({
+        saleId: 1, amount: 8500, method: 'cash', notes: null,
+      });
+    });
+  });
+
+  it('shows the receipt number and new balance after saving', async () => {
+    installMockApi({
+      search: vi.fn().mockResolvedValue(hits),
+      recordPayment: vi.fn().mockResolvedValue(afterPayment),
+    });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+
+    expect(await screen.findByText(/R-0007/)).toBeInTheDocument();
+    expect(screen.getByText('Rs 92,500')).toBeInTheDocument();
+  });
+
+  it('prints the receipt automatically', async () => {
+    const printReceipt = vi.fn().mockResolvedValue(undefined);
+    installMockApi({
+      search: vi.fn().mockResolvedValue(hits),
+      recordPayment: vi.fn().mockResolvedValue(afterPayment),
+      printReceipt,
+    });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+
+    await waitFor(() => expect(printReceipt).toHaveBeenCalledWith({ paymentId: 9 }));
+  });
+
+  it('still reports success when printing fails', async () => {
+    installMockApi({
+      search: vi.fn().mockResolvedValue(hits),
+      recordPayment: vi.fn().mockResolvedValue(afterPayment),
+      printReceipt: vi.fn().mockRejectedValue(new Error('No printer found')),
+    });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+
+    // The money is recorded; only the printout failed.
+    expect(await screen.findByText(/R-0007/)).toBeInTheDocument();
+    expect(screen.getByText(/No printer found/)).toBeInTheDocument();
+  });
+
+  it('lets the user choose a payment method', async () => {
+    const recordPayment = vi.fn().mockResolvedValue(afterPayment);
+    installMockApi({ search: vi.fn().mockResolvedValue(hits), recordPayment });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+    await userEvent.selectOptions(screen.getByLabelText('Method'), 'bank');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+
+    await waitFor(() => {
+      expect(recordPayment).toHaveBeenCalledWith(expect.objectContaining({ method: 'bank' }));
+    });
+  });
+
+  it('will not record without an account selected', async () => {
+    installMockApi({});
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'Record Payment' })).toBeDisabled();
+  });
+
+  it('shows the error and keeps the amount when recording fails', async () => {
+    installMockApi({
+      search: vi.fn().mockResolvedValue(hits),
+      recordPayment: vi.fn().mockRejectedValue(new Error('Payment must be at least 1 rupee')),
+    });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+
+    expect(await screen.findByText(/at least 1 rupee/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Amount')).toHaveValue('8500');
+  });
+
+  it('opens the full account from the confirmation', async () => {
+    const onOpenAccount = vi.fn();
+    installMockApi({
+      search: vi.fn().mockResolvedValue(hits),
+      recordPayment: vi.fn().mockResolvedValue(afterPayment),
+    });
+    render(<RecordPayment onOpenAccount={onOpenAccount} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Account' }));
+
+    expect(onOpenAccount).toHaveBeenCalledWith(1);
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/renderer/screens/RecordPayment.test.tsx`
+Expected: FAIL — cannot resolve `./RecordPayment`.
+
+- [ ] **Step 3: Write the Record Payment screen**
+
+Create `src/renderer/screens/RecordPayment.tsx`:
+
+```tsx
+import { useEffect, useState } from 'react';
+import { api } from '../ipc';
+import { Money } from '../components/Money';
+import { Field } from '../components/Field';
+import type { SearchHit } from '../../main/repositories/searchIndex';
+import type { PaymentMethod } from '../../main/domain/types';
+
+interface Confirmation {
+  receiptNo: string;
+  saleId: number;
+  outstanding: number;
+  isComplete: boolean;
+  printError: string | null;
+}
+
+export function RecordPayment({
+  onOpenAccount,
+}: {
+  onOpenAccount: (saleId: number) => void;
+}): JSX.Element {
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [selected, setSelected] = useState<SearchHit | null>(null);
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
+  useEffect(() => {
+    if (!query.trim()) {
+      setHits([]);
+      return;
+    }
+    void api.search({ query }).then((results) =>
+      setHits(results.filter((hit) => hit.saleId !== null)),
+    );
+  }, [query]);
+
+  async function record(): Promise<void> {
+    if (!selected?.saleId) return;
+
+    setError(null);
+    setSaving(true);
+
+    try {
+      const result = await api.recordPayment({
+        saleId: selected.saleId,
+        amount: Number(amount),
+        method,
+        notes: notes.trim() || null,
+      });
+
+      // The money is saved at this point. A printer failure must not read as
+      // a failed payment, so it is reported separately.
+      let printError: string | null = null;
+      try {
+        await api.printReceipt({ paymentId: result.paymentId });
+      } catch (err) {
+        printError = err instanceof Error ? err.message : String(err);
+      }
+
+      setConfirmation({
+        receiptNo: result.receiptNo,
+        saleId: selected.saleId,
+        outstanding: result.account.outstanding,
+        isComplete: result.account.isComplete,
+        printError,
+      });
+      setAmount('');
+      setNotes('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <h2>Record Payment</h2>
+
+      <div className="panel">
+        <Field label="Find Account" hint="Khata number, customer name, CNIC or phone.">
+          <input
+            aria-label="Find Account"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelected(null);
+              setConfirmation(null);
+            }}
+          />
+        </Field>
+
+        {!selected &&
+          hits.map((hit) => (
+            <button
+              key={`${hit.entity}-${hit.entityId}`}
+              className="hit"
+              onClick={() => {
+                setSelected(hit);
+                setHits([]);
+              }}
+            >
+              {hit.label}
+            </button>
+          ))}
+
+        {selected && <p><strong>{selected.label}</strong></p>}
+      </div>
+
+      <div className="panel">
+        <div className="row">
+          <Field label="Amount">
+            <input aria-label="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </Field>
+          <Field label="Method">
+            <select aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
+              <option value="cash">Cash</option>
+              <option value="bank">Bank</option>
+              <option value="other">Other</option>
+            </select>
+          </Field>
+          <Field label="Notes">
+            <input aria-label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
+        </div>
+
+        <button
+          className="primary"
+          disabled={!selected || saving}
+          onClick={() => void record()}
+        >
+          Record Payment
+        </button>
+        {error && <p className="error">{error}</p>}
+      </div>
+
+      {confirmation && (
+        <div className="panel">
+          <h3>Receipt {confirmation.receiptNo}</h3>
+          <p>
+            Baqaya Raqam: <Money amount={confirmation.outstanding} />
+            {confirmation.isComplete && <strong> — account settled</strong>}
+          </p>
+          {confirmation.printError && (
+            <p className="error">
+              Payment saved, but the receipt did not print: {confirmation.printError}
+            </p>
+          )}
+          <button onClick={() => onOpenAccount(confirmation.saleId)}>Open Account</button>
+        </div>
+      )}
+    </>
+  );
+}
+```
+
+- [ ] **Step 4: Add the search hit style**
+
+Append to `src/renderer/styles.css`:
+
+```css
+.hit {
+  display: block; width: 100%; text-align: left; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: #fff;
+  margin-bottom: 4px; font-size: 14px; cursor: pointer;
+}
+.hit:hover { border-color: var(--accent); }
+```
+
+- [ ] **Step 5: Run the test to verify it passes**
+
+Run: `npx vitest run src/renderer/screens/RecordPayment.test.tsx`
+Expected: PASS — 9 tests.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/renderer/screens/RecordPayment.tsx src/renderer/screens/RecordPayment.test.tsx src/renderer/styles.css
+git commit -m "feat: record payment screen with automatic receipt printing"
+```
+
+---
+
+## Task 23: Search and Settings screens
+
+**Files:**
+- Create: `src/renderer/screens/Search.tsx`, `src/renderer/screens/Settings.tsx`
+- Test: `src/renderer/screens/Search.test.tsx`, `src/renderer/screens/Settings.test.tsx`
+
+**Interfaces:**
+- Consumes: `api`, `Field`.
+- Produces: `<Search onOpenAccount={(saleId: number) => void} />`, `<Settings />`.
+
+Settings in Phase 1 covers the showroom details and receipt prefix used by printing, plus the defaulter threshold. Backup settings arrive in Phase 4.
+
+- [ ] **Step 1: Write the failing tests**
+
+Create `src/renderer/screens/Search.test.tsx`:
+
+```tsx
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { installMockApi } from '../testing/mockApi';
+import { Search } from './Search';
+
+const results = [
+  { entity: 'person' as const, entityId: 11, saleId: null, label: 'Ali Raza' },
+  { entity: 'sale' as const, entityId: 1, saleId: 1, label: 'Khata 1042 — Ali Raza' },
+  { entity: 'motorcycle' as const, entityId: 7, saleId: null, label: 'Honda CD70 — ENG-1' },
+];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('Search screen', () => {
+  it('searches as the user types', async () => {
+    const search = vi.fn().mockResolvedValue(results);
+    installMockApi({ search });
+    render(<Search onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Search'), 'Ali');
+
+    await waitFor(() => expect(search).toHaveBeenCalledWith({ query: 'Ali' }));
+  });
+
+  it('shows people, sales and motorcycles together', async () => {
+    installMockApi({ search: vi.fn().mockResolvedValue(results) });
+    render(<Search onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Search'), 'Ali');
+
+    expect(await screen.findByText('Ali Raza')).toBeInTheDocument();
+    expect(screen.getByText('Khata 1042 — Ali Raza')).toBeInTheDocument();
+    expect(screen.getByText('Honda CD70 — ENG-1')).toBeInTheDocument();
+  });
+
+  it('labels what kind of record each hit is', async () => {
+    installMockApi({ search: vi.fn().mockResolvedValue(results) });
+    render(<Search onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Search'), 'Ali');
+
+    expect(await screen.findByText('Customer')).toBeInTheDocument();
+    expect(screen.getByText('Sale')).toBeInTheDocument();
+    expect(screen.getByText('Motorcycle')).toBeInTheDocument();
+  });
+
+  it('opens the account for a hit that has one', async () => {
+    const onOpenAccount = vi.fn();
+    installMockApi({ search: vi.fn().mockResolvedValue(results) });
+    render(<Search onOpenAccount={onOpenAccount} />);
+
+    await userEvent.type(screen.getByLabelText('Search'), 'Ali');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+
+    expect(onOpenAccount).toHaveBeenCalledWith(1);
+  });
+
+  it('searches nothing for a blank box', async () => {
+    const search = vi.fn().mockResolvedValue([]);
+    installMockApi({ search });
+    render(<Search onOpenAccount={vi.fn()} />);
+
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('says so when nothing matches', async () => {
+    installMockApi({ search: vi.fn().mockResolvedValue([]) });
+    render(<Search onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Search'), 'zzzz');
+
+    expect(await screen.findByText(/Nothing found/)).toBeInTheDocument();
+  });
+});
+```
+
+Create `src/renderer/screens/Settings.test.tsx`:
+
+```tsx
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { installMockApi } from '../testing/mockApi';
+import { Settings } from './Settings';
+
+const settings = {
+  showroom_name: 'Danyal Motors',
+  showroom_address: 'Main Bazaar, Peshawar',
+  showroom_phone: '091-1234567',
+  receipt_prefix: 'R-',
+  receipt_counter: '42',
+  defaulter_threshold: '2',
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('Settings screen', () => {
+  it('loads the current values', async () => {
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings) });
+    render(<Settings />);
+
+    expect(await screen.findByLabelText('Showroom Name')).toHaveValue('Danyal Motors');
+    expect(screen.getByLabelText('Defaulter Threshold')).toHaveValue('2');
+  });
+
+  it('saves a changed showroom name', async () => {
+    const setSetting = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setSetting });
+    render(<Settings />);
+
+    const name = await screen.findByLabelText('Showroom Name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Danyal Motors & Sons');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+
+    await waitFor(() => {
+      expect(setSetting).toHaveBeenCalledWith({
+        key: 'showroom_name', value: 'Danyal Motors & Sons',
+      });
+    });
+  });
+
+  it('saves a changed defaulter threshold', async () => {
+    const setSetting = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setSetting });
+    render(<Settings />);
+
+    const threshold = await screen.findByLabelText('Defaulter Threshold');
+    await userEvent.clear(threshold);
+    await userEvent.type(threshold, '3');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+
+    await waitFor(() => {
+      expect(setSetting).toHaveBeenCalledWith({ key: 'defaulter_threshold', value: '3' });
+    });
+  });
+
+  it('shows the next receipt number without letting it be edited', async () => {
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings) });
+    render(<Settings />);
+
+    expect(await screen.findByText('R-0043')).toBeInTheDocument();
+  });
+
+  it('confirms when settings are saved', async () => {
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings) });
+    render(<Settings />);
+
+    await screen.findByLabelText('Showroom Name');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+  });
+});
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `npx vitest run src/renderer/screens/Search.test.tsx src/renderer/screens/Settings.test.tsx`
+Expected: FAIL — cannot resolve `./Search`.
+
+- [ ] **Step 3: Write the Search screen**
+
+Create `src/renderer/screens/Search.tsx`:
+
+```tsx
+import { useEffect, useState } from 'react';
+import { api } from '../ipc';
+import { Field } from '../components/Field';
+import type { SearchHit } from '../../main/repositories/searchIndex';
+
+const ENTITY_LABELS: Record<SearchHit['entity'], string> = {
+  person: 'Customer',
+  sale: 'Sale',
+  motorcycle: 'Motorcycle',
+  payment: 'Receipt',
+};
+
+export function Search({
+  onOpenAccount,
+}: {
+  onOpenAccount: (saleId: number) => void;
+}): JSX.Element {
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [searched, setSearched] = useState(false);
+
+  useEffect(() => {
+    if (!query.trim()) {
+      setHits([]);
+      setSearched(false);
+      return;
+    }
+    void api.search({ query }).then((results) => {
+      setHits(results);
+      setSearched(true);
+    });
+  }, [query]);
+
+  return (
+    <>
+      <h2>Search</h2>
+
+      <div className="panel">
+        <Field
+          label="Search"
+          hint="Customer name, CNIC, phone, engine number, chassis number, khata number or receipt number."
+        >
+          <input aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </Field>
+      </div>
+
+      <div className="panel">
+        {hits.map((hit) => (
+          <button
+            key={`${hit.entity}-${hit.entityId}`}
+            className="hit"
+            disabled={hit.saleId === null}
+            onClick={() => hit.saleId !== null && onOpenAccount(hit.saleId)}
+          >
+            <span className="field-hint">{ENTITY_LABELS[hit.entity]}</span>
+            <div>{hit.label}</div>
+          </button>
+        ))}
+
+        {searched && hits.length === 0 && (
+          <p className="empty">Nothing found for that search.</p>
+        )}
+        {!searched && <p className="empty">Start typing to search.</p>}
+      </div>
+    </>
+  );
+}
+```
+
+- [ ] **Step 4: Write the Settings screen**
+
+Create `src/renderer/screens/Settings.tsx`:
+
+```tsx
+import { useEffect, useState } from 'react';
+import { api } from '../ipc';
+import { Field } from '../components/Field';
+
+const EDITABLE = [
+  { key: 'showroom_name', label: 'Showroom Name' },
+  { key: 'showroom_address', label: 'Showroom Address' },
+  { key: 'showroom_phone', label: 'Showroom Phone' },
+  { key: 'receipt_prefix', label: 'Receipt Prefix' },
+  { key: 'defaulter_threshold', label: 'Defaulter Threshold' },
+] as const;
+
+export function Settings(): JSX.Element {
+  const [values, setValues] = useState<Record<string, string> | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    void api.getSettings().then(setValues);
+  }, []);
+
+  if (!values) return <p className="empty">Loading…</p>;
+
+  const nextReceipt = `${values.receipt_prefix}${String(
+    Number(values.receipt_counter) + 1,
+  ).padStart(4, '0')}`;
+
+  async function save(): Promise<void> {
+    for (const { key } of EDITABLE) {
+      await api.setSetting({ key, value: values![key] });
+    }
+    setSaved(true);
+  }
+
+  return (
+    <>
+      <h2>Settings</h2>
+
+      <div className="panel">
+        {EDITABLE.map(({ key, label }) => (
+          <Field
+            key={key}
+            label={label}
+            hint={
+              key === 'defaulter_threshold'
+                ? 'How many overdue installments before an account counts as a defaulter.'
+                : undefined
+            }
+          >
+            <input
+              aria-label={label}
+              value={values[key]}
+              onChange={(e) => {
+                setValues({ ...values, [key]: e.target.value });
+                setSaved(false);
+              }}
+            />
+          </Field>
+        ))}
+
+        <Field label="Next Receipt Number" hint="Assigned automatically; not editable.">
+          <div>{nextReceipt}</div>
+        </Field>
+
+        <button className="primary" onClick={() => void save()}>Save Settings</button>
+        {saved && <p className="field-hint">Saved.</p>}
+      </div>
+    </>
+  );
+}
+```
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `npx vitest run src/renderer`
+Expected: PASS — 53 tests across the renderer.
+
+- [ ] **Step 6: Run the whole suite**
+
+Run: `npx vitest run`
+Expected: PASS — 260 tests.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/renderer/screens/Search.tsx src/renderer/screens/Search.test.tsx src/renderer/screens/Settings.tsx src/renderer/screens/Settings.test.tsx
+git commit -m "feat: universal search and settings screens"
+```
+
+---
+
+## Task 24: End-to-end walkthrough and Windows packaging
+
+**Files:**
+- Create: `src/main/e2e/showroom.e2e.test.ts`, `electron-builder.yml`
+- Modify: `package.json`
+- Test: `src/main/e2e/showroom.e2e.test.ts`
+
+**Interfaces:**
+- Consumes: every service from Tasks 11–13.
+- Produces: a packaged `Showroom Setup <version>.exe`.
+
+The walkthrough drives the real services against a real SQLite database — no mocks, no Electron. It proves the pieces agree with each other, which unit tests cannot.
+
+- [ ] **Step 1: Write the failing walkthrough**
+
+Create `src/main/e2e/showroom.e2e.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openInMemoryDatabase, type Db } from '../db/connection';
+import { runMigrations } from '../db/migrations';
+import { seedDefaultSettings } from '../repositories/settings';
+import { searchIndex } from '../repositories/searchIndex';
+import { createPerson } from '../services/people';
+import { addMotorcycleBatch, listStock, receiveChit } from '../services/stock';
+import { createSale } from '../services/sales';
+import { recordPayment, getAccount } from '../services/payments';
+
+let db: Db;
+
+beforeEach(() => {
+  db = openInMemoryDatabase();
+  runMigrations(db);
+  seedDefaultSettings(db);
+});
+
+describe('a full showroom day', () => {
+  it('takes a bike from delivery through sale, arrears and settlement', () => {
+    // 1. Three bikes arrive on one delivery note.
+    const bikeIds = addMotorcycleBatch(
+      db,
+      {
+        company: 'Honda', model: 'CD70', colour: 'Red',
+        costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+      },
+      [
+        { engineNo: 'ENG-1', chassisNo: 'CHS-1' },
+        { engineNo: 'ENG-2', chassisNo: 'CHS-2' },
+        { engineNo: 'ENG-3', chassisNo: 'CHS-3' },
+      ],
+      '2026-08-01T09:00:00.000Z',
+    );
+    expect(listStock(db, { stockStatus: 'available' })).toHaveLength(3);
+    expect(listStock(db, { chitStatus: 'pending' })).toHaveLength(3);
+
+    // 2. Ali buys one on installments with a guarantor.
+    const customerId = createPerson(
+      db,
+      { name: 'Ali Raza', cnic: '61101-1234567-1', phone: '0300-1234567' },
+      '2026-08-05T10:00:00.000Z',
+    );
+    const guarantorId = createPerson(
+      db, { name: 'Guarantor Sahib' }, '2026-08-05T10:00:00.000Z',
+    );
+
+    const { saleId, advanceReceiptNo } = createSale(
+      db,
+      {
+        khataNumber: '1042',
+        type: 'installment',
+        motorcycleId: bikeIds[0],
+        customerId,
+        guarantorId,
+        salePrice: 185000,
+        advanceAmount: 160000,
+        saleDate: '2026-08-05',
+        method: 'cash',
+        firstDueDate: '2026-09-05',
+        dueDay: 5,
+        installmentAmount: 8500,
+      },
+      '2026-08-05T10:00:00.000Z',
+    );
+
+    // Baqaya 25,000 => two rows of 8,500 plus a final row of 8,000.
+    expect(advanceReceiptNo).toBe('R-0001');
+    expect(listStock(db, { stockStatus: 'available' })).toHaveLength(2);
+
+    let account = getAccount(db, saleId, '2026-08-06');
+    expect(account.installments).toHaveLength(3);
+    expect(account.outstanding).toBe(25000);
+    expect(account.installments[2].amount).toBe(8000);
+
+    // 3. He pays the first installment in full, on time.
+    const first = recordPayment(
+      db,
+      { saleId, amount: 8500, method: 'cash', paidAt: '2026-09-05T14:00:00.000Z' },
+      '2026-09-05',
+    );
+    expect(first.receiptNo).toBe('R-0002');
+    expect(first.account.installments[0].status).toBe('paid');
+    expect(first.account.outstanding).toBe(16500);
+
+    // 4. The second is only part paid, and then falls behind.
+    recordPayment(
+      db,
+      { saleId, amount: 3000, method: 'cash', paidAt: '2026-10-05T11:00:00.000Z' },
+      '2026-10-05',
+    );
+
+    account = getAccount(db, saleId, '2026-10-05');
+    expect(account.installments[1].status).toBe('partial');
+    expect(account.installments[1].shortfall).toBe(5500);
+    expect(account.isDefaulter).toBe(false);
+
+    // 5. By late November two installments are overdue — a defaulter.
+    account = getAccount(db, saleId, '2026-11-25');
+    expect(account.installments[1].status).toBe('overdue');
+    expect(account.installments[2].status).toBe('overdue');
+    expect(account.missedCount).toBe(2);
+    expect(account.isDefaulter).toBe(true);
+
+    // 6. He clears everything with one payment, plus extra.
+    const final = recordPayment(
+      db,
+      { saleId, amount: 15000, method: 'bank', paidAt: '2026-11-26T10:00:00.000Z' },
+      '2026-11-26',
+    );
+
+    expect(final.account.outstanding).toBe(0);
+    expect(final.account.unappliedCredit).toBe(1500);
+    expect(final.account.isComplete).toBe(true);
+    expect(final.account.isDefaulter).toBe(false);
+    expect(final.account.installments.every((i) => i.status === 'paid')).toBe(true);
+
+    // 7. The chit finally arrives for the sold bike.
+    receiveChit(db, bikeIds[0]);
+    expect(listStock(db, { chitStatus: 'pending' })).toHaveLength(2);
+
+    // 8. Every record is findable, and the ledger holds four payments.
+    expect(searchIndex(db, '1042')[0].saleId).toBe(saleId);
+    expect(searchIndex(db, '6110112345671')).toHaveLength(1);
+    expect(searchIndex(db, 'ENG-1').length).toBeGreaterThan(0);
+    expect(searchIndex(db, 'R-0002')[0].saleId).toBe(saleId);
+    expect(final.account.payments).toHaveLength(4);
+  });
+
+  it('settles a cash sale immediately and leaves no schedule', () => {
+    const [motorcycleId] = addMotorcycleBatch(
+      db,
+      {
+        company: 'Honda', model: 'CD70',
+        costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+      },
+      [{ engineNo: 'ENG-9', chassisNo: 'CHS-9' }],
+      '2026-08-01T09:00:00.000Z',
+    );
+    const customerId = createPerson(db, { name: 'Cash Buyer' }, '2026-08-05T10:00:00.000Z');
+
+    const { saleId } = createSale(
+      db,
+      {
+        khataNumber: '1099', type: 'cash', motorcycleId, customerId,
+        salePrice: 185000, advanceAmount: 185000,
+        saleDate: '2026-08-05', method: 'cash',
+      },
+      '2026-08-05T10:00:00.000Z',
+    );
+
+    const account = getAccount(db, saleId, '2026-08-05');
+    expect(account.installments).toHaveLength(0);
+    expect(account.isComplete).toBe(true);
+    expect(account.outstanding).toBe(0);
+    expect(account.payments[0].amount).toBe(185000);
+  });
+
+  it('keeps a returning customer on one record across both purchases', () => {
+    const bikeIds = addMotorcycleBatch(
+      db,
+      {
+        company: 'Honda', model: 'CD70',
+        costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+      },
+      [
+        { engineNo: 'ENG-1', chassisNo: 'CHS-1' },
+        { engineNo: 'ENG-2', chassisNo: 'CHS-2' },
+      ],
+      '2026-08-01T09:00:00.000Z',
+    );
+    const customerId = createPerson(db, { name: 'Repeat Customer' }, '2026-08-05T10:00:00.000Z');
+
+    const firstSale = createSale(
+      db,
+      {
+        khataNumber: '2001', type: 'cash', motorcycleId: bikeIds[0], customerId,
+        salePrice: 185000, advanceAmount: 185000, saleDate: '2026-08-05', method: 'cash',
+      },
+      '2026-08-05T10:00:00.000Z',
+    );
+    const secondSale = createSale(
+      db,
+      {
+        khataNumber: '2002', type: 'cash', motorcycleId: bikeIds[1], customerId,
+        salePrice: 185000, advanceAmount: 185000, saleDate: '2027-01-10', method: 'cash',
+      },
+      '2027-01-10T10:00:00.000Z',
+    );
+
+    expect(getAccount(db, firstSale.saleId, '2027-01-10').customer.id).toBe(customerId);
+    expect(getAccount(db, secondSale.saleId, '2027-01-10').customer.id).toBe(customerId);
+  });
+});
+```
+
+- [ ] **Step 2: Run the walkthrough to verify it fails, then passes**
+
+Run: `npx vitest run src/main/e2e`
+Expected: FAIL first if any service disagrees with another. Fix the disagreement — this test exists precisely to surface it — then expect PASS, 3 tests.
+
+- [ ] **Step 3: Write the packaging config**
+
+Create `electron-builder.yml`:
+
+```yaml
+appId: com.danyal.showroom
+productName: Showroom
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Showroom
+```
+
+- [ ] **Step 4: Build the installer**
+
+Run: `npm run dist`
+Expected: `release/Showroom Setup 1.0.0.exe` exists.
+
+- [ ] **Step 5: Verify the packaged app by hand**
+
+Install and launch it, then confirm each of these:
+
+1. The window opens with the navigation on the left.
+2. **Stock → Add Stock** — enter Honda / CD70 / Red, cost 150000, sale 185000, acquired 2026-08-01, and paste two `ENG,CHS` lines. Both appear in the table as Available and chit Pending.
+3. **New Sale** — installment, customer Ali Raza with CNIC, pick a bike, khata 1042, price 185000, advance 40000. Confirm Baqaya Raqam shows 145000. First due 2026-09-05, due day 5, installment 8500. Create.
+4. The Account screen opens showing 18 installments, the last one 5,500.
+5. **Record Payment** — search `1042`, pay 8500. A print dialog appears and the receipt shows the showroom name, `Khata Number`, and `Baqaya Raqam`.
+6. Reopen the account: installment 1 is **Paid**, the ledger holds the advance and the payment.
+7. **Search** — find the customer by name, by CNIC without dashes, and the bike by engine number.
+8. **Settings** — change the showroom name, save, take another payment, and confirm the new name prints.
+9. Close and reopen the app. Every record is still there.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/main/e2e electron-builder.yml package.json
+git commit -m "feat: end-to-end walkthrough and Windows installer packaging"
+```
+
+---
+
+## Phase 1 done
+
+At this point the showroom can record stock, make all three kinds of sale, take payments with correct allocation, print receipts, and find anything. What it cannot yet do: chase defaulters (Phase 2), see its finances (Phase 3), or back itself up (Phase 4).
+
+**Do not put real showroom data in a Phase 1 build.** There is no backup until Phase 4. Use it with test data, gather the owner's corrections, and feed them into the Phase 2 plan.
