@@ -4250,3 +4250,1668 @@ git commit -m "feat: payment recording with allocation and derived account view"
 ```
 
 ---
+
+## Task 14: CNIC image normalisation and storage
+
+**Files:**
+- Create: `src/main/files/images.ts`
+- Test: `src/main/files/images.test.ts`
+
+**Interfaces:**
+- Consumes: nothing from earlier tasks.
+- Produces, from `src/main/files/images.ts`:
+
+```ts
+const MAX_EDGE = 1600;
+const JPEG_QUALITY = 82;
+interface StoredImage { relativePath: string; bytes: number }
+storeCnicImage(imagesDir: string, personId: number, input: Buffer): Promise<StoredImage>
+resolveImagePath(dataDir: string, relativePath: string): string
+imageExists(dataDir: string, relativePath: string | null): boolean
+```
+
+The stored path is **relative** (`images/person-1.jpg`) so a database restored onto another PC still resolves. Re-storing for the same person overwrites, which is how "replace a blurred scan" works.
+
+- [ ] **Step 1: Install the image library**
+
+```bash
+npm install sharp
+```
+
+- [ ] **Step 2: Write the failing test**
+
+Create `src/main/files/images.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { storeCnicImage, resolveImagePath, imageExists } from './images';
+
+let dataDir: string;
+let imagesDir: string;
+
+async function fakePhoto(width: number, height: number): Promise<Buffer> {
+  return sharp({
+    create: { width, height, channels: 3, background: { r: 200, g: 200, b: 200 } },
+  })
+    .jpeg()
+    .toBuffer();
+}
+
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), 'showroom-'));
+  imagesDir = join(dataDir, 'images');
+});
+
+afterEach(() => {
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+describe('storeCnicImage', () => {
+  it('returns a relative path named after the person', async () => {
+    const stored = await storeCnicImage(imagesDir, 7, await fakePhoto(800, 600));
+    expect(stored.relativePath).toBe('images/person-7.jpg');
+  });
+
+  it('creates the images directory if it does not exist', async () => {
+    expect(existsSync(imagesDir)).toBe(false);
+    await storeCnicImage(imagesDir, 1, await fakePhoto(800, 600));
+    expect(existsSync(join(imagesDir, 'person-1.jpg'))).toBe(true);
+  });
+
+  it('shrinks a large photo to 1600px on the long edge', async () => {
+    await storeCnicImage(imagesDir, 1, await fakePhoto(4000, 3000));
+    const meta = await sharp(join(imagesDir, 'person-1.jpg')).metadata();
+
+    expect(meta.width).toBe(1600);
+    expect(meta.height).toBe(1200);
+  });
+
+  it('leaves a small image at its original size', async () => {
+    await storeCnicImage(imagesDir, 1, await fakePhoto(800, 600));
+    const meta = await sharp(join(imagesDir, 'person-1.jpg')).metadata();
+
+    expect(meta.width).toBe(800);
+  });
+
+  it('handles a portrait photo', async () => {
+    await storeCnicImage(imagesDir, 1, await fakePhoto(3000, 4000));
+    const meta = await sharp(join(imagesDir, 'person-1.jpg')).metadata();
+
+    expect(meta.height).toBe(1600);
+    expect(meta.width).toBe(1200);
+  });
+
+  it('converts a PNG to JPEG', async () => {
+    const png = await sharp({
+      create: { width: 800, height: 600, channels: 3, background: { r: 1, g: 2, b: 3 } },
+    })
+      .png()
+      .toBuffer();
+
+    await storeCnicImage(imagesDir, 1, png);
+    const meta = await sharp(join(imagesDir, 'person-1.jpg')).metadata();
+
+    expect(meta.format).toBe('jpeg');
+  });
+
+  it('produces a much smaller file than a phone photo', async () => {
+    const original = await fakePhoto(4000, 3000);
+    const stored = await storeCnicImage(imagesDir, 1, original);
+
+    expect(stored.bytes).toBe(statSync(join(imagesDir, 'person-1.jpg')).size);
+    expect(stored.bytes).toBeLessThan(original.length);
+  });
+
+  it('overwrites when a scan is retaken', async () => {
+    await storeCnicImage(imagesDir, 1, await fakePhoto(800, 600));
+    await storeCnicImage(imagesDir, 1, await fakePhoto(1200, 900));
+
+    const meta = await sharp(join(imagesDir, 'person-1.jpg')).metadata();
+    expect(meta.width).toBe(1200);
+  });
+
+  it('rejects a buffer that is not an image', async () => {
+    await expect(
+      storeCnicImage(imagesDir, 1, Buffer.from('this is not a picture')),
+    ).rejects.toThrow('not a readable image');
+  });
+});
+
+describe('resolveImagePath and imageExists', () => {
+  it('joins a relative path onto the data directory', () => {
+    expect(resolveImagePath(dataDir, 'images/person-1.jpg')).toBe(
+      join(dataDir, 'images', 'person-1.jpg'),
+    );
+  });
+
+  it('reports a stored image as present', async () => {
+    const stored = await storeCnicImage(imagesDir, 1, await fakePhoto(800, 600));
+    expect(imageExists(dataDir, stored.relativePath)).toBe(true);
+  });
+
+  it('reports a missing file as absent rather than throwing', () => {
+    expect(imageExists(dataDir, 'images/person-99.jpg')).toBe(false);
+  });
+
+  it('treats a null path as absent', () => {
+    expect(imageExists(dataDir, null)).toBe(false);
+  });
+});
+```
+
+- [ ] **Step 3: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/files`
+Expected: FAIL — cannot resolve `./images`.
+
+- [ ] **Step 4: Write the image module**
+
+Create `src/main/files/images.ts`:
+
+```ts
+import { mkdirSync, existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import sharp from 'sharp';
+
+/** A CNIC stays readable well below a phone camera's native size. */
+export const MAX_EDGE = 1600;
+export const JPEG_QUALITY = 82;
+
+export interface StoredImage {
+  relativePath: string;
+  bytes: number;
+}
+
+/**
+ * Normalises whatever arrives — JPEG, PNG, HEIC from a phone — into a JPEG of
+ * at most 1600px on the long edge, roughly 200 KB. Returns a path relative to
+ * the data directory so a restored database resolves on any machine.
+ */
+export async function storeCnicImage(
+  imagesDir: string,
+  personId: number,
+  input: Buffer,
+): Promise<StoredImage> {
+  mkdirSync(imagesDir, { recursive: true });
+
+  const filename = `person-${personId}.jpg`;
+  const destination = join(imagesDir, filename);
+
+  try {
+    await sharp(input)
+      .rotate() // honour EXIF orientation from phone cameras
+      .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: JPEG_QUALITY })
+      .toFile(destination);
+  } catch (cause) {
+    throw new Error('That file is not a readable image', { cause });
+  }
+
+  return { relativePath: `images/${filename}`, bytes: statSync(destination).size };
+}
+
+export function resolveImagePath(dataDir: string, relativePath: string): string {
+  return join(dataDir, ...relativePath.split('/'));
+}
+
+/** A missing image is normal, never an error — the screen shows a placeholder. */
+export function imageExists(dataDir: string, relativePath: string | null): boolean {
+  if (!relativePath) return false;
+  return existsSync(resolveImagePath(dataDir, relativePath));
+}
+```
+
+- [ ] **Step 5: Run the test to verify it passes**
+
+Run: `npx vitest run src/main/files`
+Expected: PASS — 13 tests.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add package.json package-lock.json src/main/files
+git commit -m "feat: CNIC image normalisation to 1600px JPEG with relative paths"
+```
+
+---
+
+## Task 15: Electron shell, app paths and logging
+
+**Files:**
+- Create: `src/main/paths.ts`, `src/main/logger.ts`, `src/main/index.ts`, `src/main/preload.ts`, `vite.config.ts`, `index.html`, `src/renderer/main.tsx`, `src/renderer/App.tsx`
+- Modify: `package.json` (scripts and dependencies)
+- Test: `src/main/logger.test.ts`
+
+**Interfaces:**
+- Consumes: `openDatabase` from `db/connection`; `runMigrations` from `db/migrations`; `seedDefaultSettings` from `repositories/settings`.
+- Produces: `appPaths(userDataDir: string): { dataDir: string; dbFile: string; imagesDir: string; logFile: string }` from `src/main/paths.ts`; `createLogger(logFile: string, maxBytes?: number): { info(msg: string): void; error(msg: string, err?: unknown): void; file: string }` from `src/main/logger.ts`.
+
+- [ ] **Step 1: Install Electron and React**
+
+```bash
+npm install --save-dev electron electron-builder vite @vitejs/plugin-react concurrently
+npm install react react-dom
+npm install --save-dev @types/react @types/react-dom
+```
+
+- [ ] **Step 2: Write the failing logger test**
+
+Create `src/main/logger.test.ts`:
+
+```ts
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createLogger } from './logger';
+
+let dir: string;
+let logFile: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'showroom-log-'));
+  logFile = join(dir, 'showroom.log');
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('createLogger', () => {
+  it('writes an info line with a timestamp', () => {
+    createLogger(logFile).info('database opened');
+    expect(readFileSync(logFile, 'utf8')).toMatch(
+      /^\d{4}-\d{2}-\d{2}T[\d:.]+Z INFO database opened$/m,
+    );
+  });
+
+  it('writes an error with its message', () => {
+    createLogger(logFile).error('save failed', new Error('disk full'));
+    const contents = readFileSync(logFile, 'utf8');
+
+    expect(contents).toContain('ERROR save failed');
+    expect(contents).toContain('disk full');
+  });
+
+  it('handles a thrown value that is not an Error', () => {
+    createLogger(logFile).error('odd failure', 'just a string');
+    expect(readFileSync(logFile, 'utf8')).toContain('just a string');
+  });
+
+  it('appends rather than replacing', () => {
+    const log = createLogger(logFile);
+    log.info('first');
+    log.info('second');
+
+    const lines = readFileSync(logFile, 'utf8').trim().split('\n');
+    expect(lines).toHaveLength(2);
+  });
+
+  it('rotates once the file passes its size limit', () => {
+    const log = createLogger(logFile, 200);
+    for (let i = 0; i < 20; i += 1) {
+      log.info(`line number ${i} with enough text to push past the limit`);
+    }
+
+    expect(existsSync(`${logFile}.1`)).toBe(true);
+    expect(readFileSync(logFile, 'utf8').length).toBeLessThan(400);
+  });
+
+  it('exposes its path so errors can tell the user where to look', () => {
+    expect(createLogger(logFile).file).toBe(logFile);
+  });
+});
+```
+
+- [ ] **Step 3: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/logger.test.ts`
+Expected: FAIL — cannot resolve `./logger`.
+
+- [ ] **Step 4: Write paths and logger**
+
+Create `src/main/paths.ts`:
+
+```ts
+import { join } from 'node:path';
+
+export interface AppPaths {
+  dataDir: string;
+  dbFile: string;
+  imagesDir: string;
+  logFile: string;
+}
+
+/**
+ * Everything the showroom owns lives under one directory, so a backup is a
+ * copy of this folder and nothing else.
+ */
+export function appPaths(userDataDir: string): AppPaths {
+  const dataDir = join(userDataDir, 'showroom-data');
+  return {
+    dataDir,
+    dbFile: join(dataDir, 'showroom.db'),
+    imagesDir: join(dataDir, 'images'),
+    logFile: join(dataDir, 'showroom.log'),
+  };
+}
+```
+
+Create `src/main/logger.ts`:
+
+```ts
+import { appendFileSync, mkdirSync, renameSync, statSync, existsSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+
+export interface Logger {
+  info(message: string): void;
+  error(message: string, err?: unknown): void;
+  file: string;
+}
+
+function describe(err: unknown): string {
+  if (err instanceof Error) {
+    return `${err.message}\n${err.stack ?? ''}`;
+  }
+  return String(err);
+}
+
+export function createLogger(logFile: string, maxBytes = DEFAULT_MAX_BYTES): Logger {
+  mkdirSync(dirname(logFile), { recursive: true });
+
+  function rotateIfNeeded(): void {
+    if (existsSync(logFile) && statSync(logFile).size > maxBytes) {
+      renameSync(logFile, `${logFile}.1`);
+    }
+  }
+
+  function write(level: string, text: string): void {
+    rotateIfNeeded();
+    appendFileSync(logFile, `${new Date().toISOString()} ${level} ${text}\n`, 'utf8');
+  }
+
+  return {
+    info: (message) => write('INFO', message),
+    error: (message, err) =>
+      write('ERROR', err === undefined ? message : `${message}: ${describe(err)}`),
+    file: logFile,
+  };
+}
+```
+
+- [ ] **Step 5: Run the logger test to verify it passes**
+
+Run: `npx vitest run src/main/logger.test.ts`
+Expected: PASS — 6 tests.
+
+- [ ] **Step 6: Write the Vite config and HTML entry**
+
+Create `vite.config.ts`:
+
+```ts
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  root: 'src/renderer',
+  base: './',
+  plugins: [react()],
+  build: {
+    outDir: '../../dist/renderer',
+    emptyOutDir: true,
+  },
+  server: { port: 5173 },
+});
+```
+
+Create `src/renderer/index.html`:
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Showroom</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>
+```
+
+- [ ] **Step 7: Write the Electron main process**
+
+Create `src/main/index.ts`:
+
+```ts
+import { app, BrowserWindow, dialog } from 'electron';
+import { join } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { appPaths } from './paths';
+import { createLogger, type Logger } from './logger';
+import { openDatabase, type Db } from './db/connection';
+import { runMigrations } from './db/migrations';
+import { seedDefaultSettings } from './repositories/settings';
+import { registerIpcHandlers } from './ipc';
+
+const isDev = !app.isPackaged;
+
+let db: Db;
+let logger: Logger;
+
+function startDatabase(): void {
+  const paths = appPaths(app.getPath('userData'));
+  mkdirSync(paths.dataDir, { recursive: true });
+
+  logger = createLogger(paths.logFile);
+  db = openDatabase(paths.dbFile);
+
+  // Migrations run in a transaction; a failure rolls back rather than
+  // leaving a half-migrated database.
+  runMigrations(db);
+  seedDefaultSettings(db);
+  logger.info(`database ready at ${paths.dbFile}`);
+
+  registerIpcHandlers({ db, paths, logger });
+}
+
+function createWindow(): void {
+  const window = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  window.once('ready-to-show', () => window.show());
+
+  if (isDev) {
+    void window.loadURL('http://localhost:5173');
+  } else {
+    void window.loadFile(join(__dirname, '../renderer/index.html'));
+  }
+}
+
+app.whenReady().then(() => {
+  try {
+    startDatabase();
+    createWindow();
+  } catch (err) {
+    const where = logger?.file ?? 'the application data folder';
+    logger?.error('startup failed', err);
+    dialog.showErrorBox(
+      'Showroom could not start',
+      `${err instanceof Error ? err.message : String(err)}\n\nDetails were written to:\n${where}`,
+    );
+    app.quit();
+  }
+});
+
+app.on('window-all-closed', () => {
+  db?.close();
+  app.quit();
+});
+
+process.on('uncaughtException', (err) => {
+  logger?.error('uncaught exception', err);
+  dialog.showErrorBox(
+    'Something went wrong',
+    `${err.message}\n\nDetails were written to:\n${logger?.file ?? 'the log file'}`,
+  );
+});
+```
+
+- [ ] **Step 8: Add the run scripts**
+
+Replace the `scripts` block in `package.json`:
+
+```json
+"main": "dist/main/index.js",
+"scripts": {
+  "test": "vitest run",
+  "test:watch": "vitest",
+  "build:main": "tsc -p tsconfig.main.json",
+  "build:renderer": "vite build",
+  "build": "npm run build:main && npm run build:renderer",
+  "dev": "concurrently \"vite\" \"npm run build:main && electron .\"",
+  "dist": "npm run build && electron-builder"
+}
+```
+
+Create `tsconfig.main.json`:
+
+```json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "outDir": "dist/main",
+    "rootDir": "src/main"
+  },
+  "include": ["src/main/**/*.ts"],
+  "exclude": ["src/main/**/*.test.ts"]
+}
+```
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add package.json package-lock.json tsconfig.main.json vite.config.ts src/main/paths.ts src/main/logger.ts src/main/logger.test.ts src/main/index.ts src/renderer/index.html
+git commit -m "feat: Electron shell with app paths, rotating log and startup error reporting"
+```
+
+---
+
+## Task 16: IPC layer, preload bridge and typed renderer client
+
+**Files:**
+- Create: `src/main/ipc/schemas.ts`, `src/main/ipc/index.ts`, `src/main/preload.ts`, `src/renderer/ipc.ts`
+- Test: `src/main/ipc/schemas.test.ts`
+
+**Interfaces:**
+- Consumes: every service from Tasks 11–14; `appPaths` and `Logger` from Task 15.
+- Produces: `registerIpcHandlers(context: { db: Db; paths: AppPaths; logger: Logger }): void` from `src/main/ipc/index.ts`; `window.showroom` typed as `ShowroomApi` from `src/renderer/ipc.ts`.
+
+Channels: `stock:list` · `stock:addBatch` · `stock:receiveChit` · `people:create` · `people:get` · `people:needingImage` · `people:attachImage` · `sales:create` · `sales:editInstallment` · `payments:record` · `payments:account` · `search:query` · `settings:getAll` · `settings:set`.
+
+The `print:receipt` channel is registered in Task 17, once the printing module exists. Its schema and its preload/client entries are written here so the surface is defined in one place.
+
+Every handler validates its payload with zod first, then calls exactly one service function. Errors are logged and re-thrown as plain messages the renderer can display.
+
+- [ ] **Step 1: Install zod**
+
+```bash
+npm install zod
+```
+
+- [ ] **Step 2: Write the failing schema test**
+
+Create `src/main/ipc/schemas.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import {
+  addBatchSchema,
+  createSaleSchema,
+  recordPaymentSchema,
+  searchSchema,
+} from './schemas';
+
+describe('addBatchSchema', () => {
+  const valid = {
+    shared: {
+      company: 'Honda', model: 'CD70', colour: 'Red',
+      costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+    },
+    units: [{ engineNo: 'ENG-1', chassisNo: 'CHS-1' }],
+  };
+
+  it('accepts a valid batch', () => {
+    expect(addBatchSchema.parse(valid).units).toHaveLength(1);
+  });
+
+  it('rejects an empty unit list', () => {
+    expect(() => addBatchSchema.parse({ ...valid, units: [] })).toThrow();
+  });
+
+  it('rejects a fractional price', () => {
+    expect(() =>
+      addBatchSchema.parse({ ...valid, shared: { ...valid.shared, costPrice: 150000.5 } }),
+    ).toThrow();
+  });
+
+  it('rejects a malformed acquired date', () => {
+    expect(() =>
+      addBatchSchema.parse({ ...valid, shared: { ...valid.shared, acquiredOn: '01/08/2026' } }),
+    ).toThrow();
+  });
+
+  it('rejects a blank engine number', () => {
+    expect(() =>
+      addBatchSchema.parse({ ...valid, units: [{ engineNo: '  ', chassisNo: 'CHS-1' }] }),
+    ).toThrow();
+  });
+});
+
+describe('createSaleSchema', () => {
+  const base = {
+    khataNumber: '1042',
+    type: 'installment',
+    motorcycleId: 1,
+    customerId: 1,
+    salePrice: 185000,
+    advanceAmount: 40000,
+    saleDate: '2026-08-05',
+    method: 'cash',
+    firstDueDate: '2026-09-05',
+    dueDay: 5,
+    installmentAmount: 8500,
+  };
+
+  it('accepts a valid installment sale', () => {
+    expect(createSaleSchema.parse(base).khataNumber).toBe('1042');
+  });
+
+  it('rejects an unknown sale type', () => {
+    expect(() => createSaleSchema.parse({ ...base, type: 'lease' })).toThrow();
+  });
+
+  it('rejects an unknown payment method', () => {
+    expect(() => createSaleSchema.parse({ ...base, method: 'crypto' })).toThrow();
+  });
+
+  it('rejects a blank khata number', () => {
+    expect(() => createSaleSchema.parse({ ...base, khataNumber: '' })).toThrow();
+  });
+
+  it('rejects a due day outside 1-31', () => {
+    expect(() => createSaleSchema.parse({ ...base, dueDay: 32 })).toThrow();
+  });
+
+  it('accepts a cash sale with no schedule fields', () => {
+    const cash = {
+      khataNumber: '1050', type: 'cash', motorcycleId: 1, customerId: 1,
+      salePrice: 185000, advanceAmount: 185000, saleDate: '2026-08-05', method: 'cash',
+    };
+    expect(createSaleSchema.parse(cash).type).toBe('cash');
+  });
+});
+
+describe('recordPaymentSchema', () => {
+  const valid = { saleId: 1, amount: 8500, method: 'cash', notes: null };
+
+  it('accepts a valid payment', () => {
+    expect(recordPaymentSchema.parse(valid).amount).toBe(8500);
+  });
+
+  it('rejects a zero amount', () => {
+    expect(() => recordPaymentSchema.parse({ ...valid, amount: 0 })).toThrow();
+  });
+
+  it('rejects a negative amount', () => {
+    expect(() => recordPaymentSchema.parse({ ...valid, amount: -100 })).toThrow();
+  });
+
+  it('rejects a fractional amount', () => {
+    expect(() => recordPaymentSchema.parse({ ...valid, amount: 8500.75 })).toThrow();
+  });
+});
+
+describe('searchSchema', () => {
+  it('accepts a query', () => {
+    expect(searchSchema.parse({ query: 'Ali' }).query).toBe('Ali');
+  });
+
+  it('rejects a missing query', () => {
+    expect(() => searchSchema.parse({})).toThrow();
+  });
+});
+```
+
+- [ ] **Step 3: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/ipc`
+Expected: FAIL — cannot resolve `./schemas`.
+
+- [ ] **Step 4: Write the zod schemas**
+
+Create `src/main/ipc/schemas.ts`:
+
+```ts
+import { z } from 'zod';
+
+/** Money is always whole rupees, never a decimal. */
+const rupees = z.number().int().nonnegative();
+const positiveRupees = z.number().int().positive();
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD date');
+const nonEmpty = z.string().trim().min(1);
+
+export const paymentMethodSchema = z.enum(['cash', 'bank', 'other']);
+export const saleTypeSchema = z.enum(['cash', 'installment', 'muddat']);
+
+export const addBatchSchema = z.object({
+  shared: z.object({
+    company: nonEmpty,
+    model: nonEmpty,
+    colour: z.string().nullish(),
+    costPrice: rupees,
+    salePrice: rupees,
+    acquiredOn: isoDate,
+  }),
+  units: z
+    .array(z.object({ engineNo: nonEmpty, chassisNo: nonEmpty }))
+    .min(1, 'Add at least one motorcycle'),
+});
+
+export const listStockSchema = z.object({
+  stockStatus: z.enum(['available', 'sold']).optional(),
+  chitStatus: z.enum(['pending', 'received']).optional(),
+});
+
+export const receiveChitSchema = z.object({ motorcycleId: z.number().int().positive() });
+
+export const createPersonSchema = z.object({
+  name: nonEmpty,
+  phone: z.string().nullish(),
+  address: z.string().nullish(),
+  cnic: z.string().nullish(),
+  notes: z.string().nullish(),
+});
+
+export const personIdSchema = z.object({ personId: z.number().int().positive() });
+
+export const attachImageSchema = z.object({
+  personId: z.number().int().positive(),
+  /** Raw file bytes from Browse, drag-drop or paste. */
+  bytes: z.instanceof(Uint8Array),
+});
+
+export const createSaleSchema = z.object({
+  khataNumber: nonEmpty,
+  type: saleTypeSchema,
+  motorcycleId: z.number().int().positive(),
+  customerId: z.number().int().positive(),
+  guarantorId: z.number().int().positive().nullish(),
+  salePrice: positiveRupees,
+  advanceAmount: rupees,
+  saleDate: isoDate,
+  method: paymentMethodSchema,
+  notes: z.string().nullish(),
+  openingBaqaya: rupees.optional(),
+  firstDueDate: isoDate.optional(),
+  dueDay: z.number().int().min(1).max(31).optional(),
+  installmentAmount: positiveRupees.optional(),
+  installmentCount: z.number().int().positive().optional(),
+});
+
+export const editInstallmentSchema = z.object({
+  installmentId: z.number().int().positive(),
+  dueDate: isoDate,
+  amount: positiveRupees,
+});
+
+export const recordPaymentSchema = z.object({
+  saleId: z.number().int().positive(),
+  amount: positiveRupees,
+  method: paymentMethodSchema,
+  notes: z.string().nullish(),
+});
+
+export const saleIdSchema = z.object({ saleId: z.number().int().positive() });
+
+export const searchSchema = z.object({ query: z.string() });
+
+export const setSettingSchema = z.object({ key: nonEmpty, value: z.string() });
+
+export const printReceiptSchema = z.object({ paymentId: z.number().int().positive() });
+```
+
+- [ ] **Step 5: Run the schema test to verify it passes**
+
+Run: `npx vitest run src/main/ipc`
+Expected: PASS — 16 tests.
+
+- [ ] **Step 6: Write the IPC registration**
+
+Create `src/main/ipc/index.ts`:
+
+```ts
+import { ipcMain } from 'electron';
+import type { ZodSchema } from 'zod';
+import type { Db } from '../db/connection';
+import type { AppPaths } from '../paths';
+import type { Logger } from '../logger';
+import * as schemas from './schemas';
+import { addMotorcycleBatch, listStock, receiveChit } from '../services/stock';
+import {
+  createPerson,
+  getPerson,
+  attachCnicImage,
+  listPeopleNeedingCnicImage,
+} from '../services/people';
+import { createSale, editMuddatInstallment } from '../services/sales';
+import { recordPayment, getAccount } from '../services/payments';
+import { searchIndex } from '../repositories/searchIndex';
+import { getAllSettings, setSetting } from '../repositories/settings';
+import { storeCnicImage } from '../files/images';
+
+export interface IpcContext {
+  db: Db;
+  paths: AppPaths;
+  logger: Logger;
+}
+
+/** The showroom PC's clock is the source of "today" — never the domain layer's. */
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function nowTimestamp(): string {
+  return new Date().toISOString();
+}
+
+export function registerIpcHandlers(context: IpcContext): void {
+  const { db, paths, logger } = context;
+
+  function handle<T>(
+    channel: string,
+    schema: ZodSchema<T>,
+    run: (payload: T) => unknown,
+  ): void {
+    ipcMain.handle(channel, async (_event, raw) => {
+      try {
+        return await run(schema.parse(raw));
+      } catch (err) {
+        logger.error(`ipc ${channel} failed`, err);
+        throw new Error(err instanceof Error ? err.message : String(err));
+      }
+    });
+  }
+
+  handle('stock:list', schemas.listStockSchema, (filter) => listStock(db, filter));
+
+  handle('stock:addBatch', schemas.addBatchSchema, ({ shared, units }) =>
+    addMotorcycleBatch(db, shared, units, nowTimestamp()),
+  );
+
+  handle('stock:receiveChit', schemas.receiveChitSchema, ({ motorcycleId }) =>
+    receiveChit(db, motorcycleId),
+  );
+
+  handle('people:create', schemas.createPersonSchema, (person) =>
+    createPerson(db, person, nowTimestamp()),
+  );
+
+  handle('people:get', schemas.personIdSchema, ({ personId }) => getPerson(db, personId));
+
+  handle('people:needingImage', schemas.listStockSchema, () =>
+    listPeopleNeedingCnicImage(db),
+  );
+
+  handle('people:attachImage', schemas.attachImageSchema, async ({ personId, bytes }) => {
+    const stored = await storeCnicImage(paths.imagesDir, personId, Buffer.from(bytes));
+    attachCnicImage(db, personId, stored.relativePath);
+    return stored;
+  });
+
+  handle('sales:create', schemas.createSaleSchema, (input) =>
+    createSale(db, input, nowTimestamp()),
+  );
+
+  handle('sales:editInstallment', schemas.editInstallmentSchema, (patch) =>
+    editMuddatInstallment(db, patch.installmentId, {
+      dueDate: patch.dueDate,
+      amount: patch.amount,
+    }),
+  );
+
+  handle('payments:record', schemas.recordPaymentSchema, (input) =>
+    recordPayment(db, { ...input, paidAt: nowTimestamp() }, today()),
+  );
+
+  handle('payments:account', schemas.saleIdSchema, ({ saleId }) =>
+    getAccount(db, saleId, today()),
+  );
+
+  handle('search:query', schemas.searchSchema, ({ query }) => searchIndex(db, query));
+
+  handle('settings:getAll', schemas.listStockSchema, () => getAllSettings(db));
+
+  handle('settings:set', schemas.setSettingSchema, ({ key, value }) =>
+    setSetting(db, key, value),
+  );
+
+  // Task 17 adds: handle('print:receipt', ...)
+}
+```
+
+- [ ] **Step 7: Write the preload bridge**
+
+Create `src/main/preload.ts`:
+
+```ts
+import { contextBridge, ipcRenderer } from 'electron';
+
+/**
+ * The renderer can only reach the main process through these named calls.
+ * No Node APIs, no database handle, no filesystem.
+ */
+const api = {
+  listStock: (filter: unknown) => ipcRenderer.invoke('stock:list', filter ?? {}),
+  addStockBatch: (payload: unknown) => ipcRenderer.invoke('stock:addBatch', payload),
+  receiveChit: (payload: unknown) => ipcRenderer.invoke('stock:receiveChit', payload),
+
+  createPerson: (payload: unknown) => ipcRenderer.invoke('people:create', payload),
+  getPerson: (payload: unknown) => ipcRenderer.invoke('people:get', payload),
+  peopleNeedingImage: () => ipcRenderer.invoke('people:needingImage', {}),
+  attachCnicImage: (payload: unknown) => ipcRenderer.invoke('people:attachImage', payload),
+
+  createSale: (payload: unknown) => ipcRenderer.invoke('sales:create', payload),
+  editInstallment: (payload: unknown) => ipcRenderer.invoke('sales:editInstallment', payload),
+
+  recordPayment: (payload: unknown) => ipcRenderer.invoke('payments:record', payload),
+  getAccount: (payload: unknown) => ipcRenderer.invoke('payments:account', payload),
+
+  search: (payload: unknown) => ipcRenderer.invoke('search:query', payload),
+
+  getSettings: () => ipcRenderer.invoke('settings:getAll', {}),
+  setSetting: (payload: unknown) => ipcRenderer.invoke('settings:set', payload),
+
+  printReceipt: (payload: unknown) => ipcRenderer.invoke('print:receipt', payload),
+};
+
+contextBridge.exposeInMainWorld('showroom', api);
+
+export type ShowroomApi = typeof api;
+```
+
+- [ ] **Step 8: Write the typed renderer client**
+
+Create `src/renderer/ipc.ts`:
+
+```ts
+import type { MotorcycleRow } from '../main/repositories/motorcycles';
+import type { PersonRow } from '../main/repositories/people';
+import type { SearchHit } from '../main/repositories/searchIndex';
+import type { AccountView, RecordPaymentResult } from '../main/services/payments';
+import type { CreateSaleInput, CreateSaleResult } from '../main/services/sales';
+import type { SharedDetails, StockUnit } from '../main/services/stock';
+import type { ChitStatus, PaymentMethod, StockStatus } from '../main/domain/types';
+
+export interface ShowroomApi {
+  listStock(filter?: { stockStatus?: StockStatus; chitStatus?: ChitStatus }): Promise<MotorcycleRow[]>;
+  addStockBatch(payload: { shared: SharedDetails; units: StockUnit[] }): Promise<number[]>;
+  receiveChit(payload: { motorcycleId: number }): Promise<void>;
+
+  createPerson(payload: {
+    name: string; phone?: string | null; address?: string | null;
+    cnic?: string | null; notes?: string | null;
+  }): Promise<number>;
+  getPerson(payload: { personId: number }): Promise<PersonRow | null>;
+  peopleNeedingImage(): Promise<PersonRow[]>;
+  attachCnicImage(payload: { personId: number; bytes: Uint8Array }): Promise<{
+    relativePath: string; bytes: number;
+  }>;
+
+  createSale(payload: CreateSaleInput): Promise<CreateSaleResult>;
+  editInstallment(payload: { installmentId: number; dueDate: string; amount: number }): Promise<void>;
+
+  recordPayment(payload: {
+    saleId: number; amount: number; method: PaymentMethod; notes?: string | null;
+  }): Promise<RecordPaymentResult>;
+  getAccount(payload: { saleId: number }): Promise<AccountView>;
+
+  search(payload: { query: string }): Promise<SearchHit[]>;
+
+  getSettings(): Promise<Record<string, string>>;
+  setSetting(payload: { key: string; value: string }): Promise<void>;
+
+  printReceipt(payload: { paymentId: number }): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    showroom: ShowroomApi;
+  }
+}
+
+export const api: ShowroomApi = window.showroom;
+```
+
+- [ ] **Step 9: Run the whole suite**
+
+Run: `npx vitest run`
+Expected: PASS — 198 tests.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add package.json package-lock.json src/main/ipc src/main/preload.ts src/renderer/ipc.ts
+git commit -m "feat: validated IPC layer, preload bridge and typed renderer client"
+```
+
+---
+
+## Task 17: Receipt printing
+
+**Files:**
+- Create: `src/main/printing/receiptTemplate.ts`, `src/main/printing/receipt.ts`
+- Modify: `src/main/ipc/index.ts` (register the `print:receipt` channel)
+- Test: `src/main/printing/receiptTemplate.test.ts`
+
+**Interfaces:**
+- Consumes: repositories from Tasks 7–9; `getAccount` from `services/payments`; `formatRupees` from `domain/money`.
+- Produces, from `src/main/printing/receiptTemplate.ts`:
+
+```ts
+interface ReceiptData { showroomName: string; showroomAddress: string; showroomPhone: string;
+  receiptNo: string; paidAt: IsoTimestamp; customerName: string; khataNumber: string;
+  amount: number; remainingBaqaya: number; method: PaymentMethod }
+renderReceiptHtml(data: ReceiptData): string
+```
+
+  and from `src/main/printing/receipt.ts`:
+
+```ts
+printReceipt(db: Db, paymentId: number): Promise<void>
+```
+
+The template is a pure function so it can be tested without Electron. `printReceipt` loads the data, renders the HTML, and prints it through a hidden `BrowserWindow`.
+
+- [ ] **Step 1: Write the failing template test**
+
+Create `src/main/printing/receiptTemplate.test.ts`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import { renderReceiptHtml, type ReceiptData } from './receiptTemplate';
+
+function data(overrides: Partial<ReceiptData> = {}): ReceiptData {
+  return {
+    showroomName: 'Danyal Motors',
+    showroomAddress: 'Main Bazaar, Peshawar',
+    showroomPhone: '091-1234567',
+    receiptNo: 'R-0042',
+    paidAt: '2026-09-05T14:30:00.000Z',
+    customerName: 'Ali Raza',
+    khataNumber: '1042',
+    amount: 8500,
+    remainingBaqaya: 92500,
+    method: 'cash',
+    ...overrides,
+  };
+}
+
+describe('renderReceiptHtml', () => {
+  it('shows the showroom details', () => {
+    const html = renderReceiptHtml(data());
+    expect(html).toContain('Danyal Motors');
+    expect(html).toContain('Main Bazaar, Peshawar');
+    expect(html).toContain('091-1234567');
+  });
+
+  it('shows the receipt number and khata number', () => {
+    const html = renderReceiptHtml(data());
+    expect(html).toContain('R-0042');
+    expect(html).toContain('1042');
+  });
+
+  it('uses the Urdu domain terms the showroom knows', () => {
+    const html = renderReceiptHtml(data());
+    expect(html).toContain('Khata Number');
+    expect(html).toContain('Baqaya Raqam');
+  });
+
+  it('formats money with thousands separators', () => {
+    const html = renderReceiptHtml(data());
+    expect(html).toContain('8,500');
+    expect(html).toContain('92,500');
+  });
+
+  it('shows the payment date and time', () => {
+    expect(renderReceiptHtml(data())).toMatch(/2026/);
+  });
+
+  it('names the payment method', () => {
+    expect(renderReceiptHtml(data({ method: 'bank' }))).toContain('Bank');
+  });
+
+  it('escapes a customer name containing HTML', () => {
+    const html = renderReceiptHtml(data({ customerName: '<script>alert(1)</script>' }));
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
+  });
+
+  it('shows a settled account as zero rather than blank', () => {
+    expect(renderReceiptHtml(data({ remainingBaqaya: 0 }))).toContain('0');
+  });
+
+  it('produces a complete HTML document', () => {
+    const html = renderReceiptHtml(data());
+    expect(html.trimStart().startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain('</html>');
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/main/printing`
+Expected: FAIL — cannot resolve `./receiptTemplate`.
+
+- [ ] **Step 3: Write the template**
+
+Create `src/main/printing/receiptTemplate.ts`:
+
+```ts
+import type { IsoTimestamp, PaymentMethod } from '../domain/types';
+import { formatRupees } from '../domain/money';
+
+export interface ReceiptData {
+  showroomName: string;
+  showroomAddress: string;
+  showroomPhone: string;
+  receiptNo: string;
+  paidAt: IsoTimestamp;
+  customerName: string;
+  khataNumber: string;
+  amount: number;
+  remainingBaqaya: number;
+  method: PaymentMethod;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: 'Cash',
+  bank: 'Bank',
+  other: 'Other',
+};
+
+function formatWhen(paidAt: IsoTimestamp): string {
+  const when = new Date(paidAt);
+  return `${when.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })} at ${when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/**
+ * A pure function, so the layout is testable without Electron. Chromium turns
+ * this into the printed page, which is why an Urdu version later needs no new
+ * machinery — only a different template.
+ */
+export function renderReceiptHtml(data: ReceiptData): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Receipt ${escapeHtml(data.receiptNo)}</title>
+<style>
+  @page { size: A5; margin: 12mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #111; font-size: 12pt; }
+  header { text-align: center; border-bottom: 2px solid #111; padding-bottom: 8px; }
+  h1 { font-size: 18pt; margin: 0 0 4px; }
+  .sub { font-size: 10pt; color: #444; }
+  .title { text-align: center; font-size: 14pt; font-weight: 600; margin: 14px 0; letter-spacing: 2px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  td { padding: 6px 0; vertical-align: top; }
+  td.label { color: #444; width: 45%; }
+  td.value { text-align: right; font-weight: 600; }
+  .amount td { border-top: 1px solid #999; border-bottom: 2px solid #111; font-size: 15pt; padding: 10px 0; }
+  footer { margin-top: 34px; display: flex; justify-content: space-between; font-size: 10pt; color: #444; }
+  .sign { border-top: 1px solid #666; padding-top: 4px; width: 40%; text-align: center; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>${escapeHtml(data.showroomName)}</h1>
+    <div class="sub">${escapeHtml(data.showroomAddress)}</div>
+    <div class="sub">${escapeHtml(data.showroomPhone)}</div>
+  </header>
+
+  <div class="title">PAYMENT RECEIPT</div>
+
+  <table>
+    <tr><td class="label">Receipt Number</td><td class="value">${escapeHtml(data.receiptNo)}</td></tr>
+    <tr><td class="label">Date</td><td class="value">${escapeHtml(formatWhen(data.paidAt))}</td></tr>
+    <tr><td class="label">Customer</td><td class="value">${escapeHtml(data.customerName)}</td></tr>
+    <tr><td class="label">Khata Number</td><td class="value">${escapeHtml(data.khataNumber)}</td></tr>
+    <tr><td class="label">Payment Method</td><td class="value">${METHOD_LABELS[data.method]}</td></tr>
+    <tr class="amount">
+      <td class="label">Amount Received</td>
+      <td class="value">Rs ${formatRupees(data.amount)}</td>
+    </tr>
+    <tr><td class="label">Baqaya Raqam</td><td class="value">Rs ${formatRupees(data.remainingBaqaya)}</td></tr>
+  </table>
+
+  <footer>
+    <div class="sign">Received By</div>
+    <div class="sign">Customer</div>
+  </footer>
+</body>
+</html>`;
+}
+```
+
+- [ ] **Step 4: Run the template test to verify it passes**
+
+Run: `npx vitest run src/main/printing`
+Expected: PASS — 9 tests.
+
+- [ ] **Step 5: Write the printer**
+
+Create `src/main/printing/receipt.ts`:
+
+```ts
+import { BrowserWindow } from 'electron';
+import type { Db } from '../db/connection';
+import { listPaymentsBySale } from '../repositories/payments';
+import { getAllSettings } from '../repositories/settings';
+import { getAccount } from '../services/payments';
+import { renderReceiptHtml } from './receiptTemplate';
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Prints through a hidden Chromium window — the same engine that draws the
+ * app, so the template is authored as an ordinary web page.
+ */
+export async function printReceipt(db: Db, paymentId: number): Promise<void> {
+  const row = db
+    .prepare('SELECT sale_id AS saleId FROM payments WHERE id = ?')
+    .get(paymentId) as { saleId: number } | undefined;
+
+  if (!row) {
+    throw new Error(`Payment ${paymentId} not found`);
+  }
+
+  const account = getAccount(db, row.saleId, today());
+  const payment = listPaymentsBySale(db, row.saleId).find((p) => p.id === paymentId)!;
+  const settings = getAllSettings(db);
+
+  const html = renderReceiptHtml({
+    showroomName: settings.showroom_name || 'Showroom',
+    showroomAddress: settings.showroom_address,
+    showroomPhone: settings.showroom_phone,
+    receiptNo: payment.receiptNo,
+    paidAt: payment.paidAt,
+    customerName: account.customer.name,
+    khataNumber: account.sale.khataNumber,
+    amount: payment.amount,
+    remainingBaqaya: account.outstanding,
+    method: payment.method,
+  });
+
+  const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+
+  try {
+    await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+
+    await new Promise<void>((resolve, reject) => {
+      window.webContents.print({ silent: false, printBackground: true }, (success, reason) => {
+        if (!success && reason !== 'cancelled') {
+          reject(new Error(`Printing failed: ${reason}`));
+          return;
+        }
+        resolve();
+      });
+    });
+  } finally {
+    window.destroy();
+  }
+}
+```
+
+- [ ] **Step 6: Register the print channel**
+
+In `src/main/ipc/index.ts`, add the import beside the others:
+
+```ts
+import { printReceipt } from '../printing/receipt';
+```
+
+and replace the `// Task 17 adds:` comment at the end of `registerIpcHandlers` with:
+
+```ts
+  handle('print:receipt', schemas.printReceiptSchema, ({ paymentId }) =>
+    printReceipt(db, paymentId),
+  );
+```
+
+- [ ] **Step 7: Run the whole suite**
+
+Run: `npx vitest run`
+Expected: PASS — 207 tests.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add src/main/printing src/main/ipc/index.ts
+git commit -m "feat: A5 payment receipt template and Chromium printing"
+```
+
+---
+
+## Task 18: React shell, routing and shared components
+
+**Files:**
+- Create: `src/renderer/main.tsx`, `src/renderer/App.tsx`, `src/renderer/styles.css`, `src/renderer/components/Money.tsx`, `src/renderer/components/StatusPill.tsx`, `src/renderer/components/Field.tsx`
+- Test: `src/renderer/components/StatusPill.test.tsx`
+
+**Interfaces:**
+- Consumes: `InstallmentStatus` from `main/domain/types`; `formatRupees` from `main/domain/money`.
+- Produces: `<Money amount={number} />`, `<StatusPill status={InstallmentStatus} />`, `<Field label={string}>{children}</Field>`, and an `App` exposing screens by a `Screen` union: `'stock' | 'newSale' | 'account' | 'recordPayment' | 'search' | 'settings'`.
+
+Routing is a `useState` screen switch, not a router library — there are six screens and no URLs to honour in a desktop app.
+
+- [ ] **Step 1: Install the testing libraries**
+
+```bash
+npm install --save-dev @testing-library/react @testing-library/jest-dom jsdom
+```
+
+Add the jsdom environment to `vitest.config.ts`:
+
+```ts
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    environmentMatchGlobs: [['src/renderer/**', 'jsdom']],
+    setupFiles: ['./vitest.setup.ts'],
+  },
+});
+```
+
+Create `vitest.setup.ts`:
+
+```ts
+import '@testing-library/jest-dom/vitest';
+```
+
+- [ ] **Step 2: Write the failing component test**
+
+Create `src/renderer/components/StatusPill.test.tsx`:
+
+```tsx
+import { describe, it, expect } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { StatusPill } from './StatusPill';
+import { Money } from './Money';
+
+describe('StatusPill', () => {
+  it('labels a paid installment', () => {
+    render(<StatusPill status="paid" />);
+    expect(screen.getByText('Paid')).toBeInTheDocument();
+  });
+
+  it('labels a partial installment', () => {
+    render(<StatusPill status="partial" />);
+    expect(screen.getByText('Partial')).toBeInTheDocument();
+  });
+
+  it('labels a due installment', () => {
+    render(<StatusPill status="due" />);
+    expect(screen.getByText('Due')).toBeInTheDocument();
+  });
+
+  it('labels an overdue installment', () => {
+    render(<StatusPill status="overdue" />);
+    expect(screen.getByText('Overdue')).toBeInTheDocument();
+  });
+
+  it('gives each status its own class so colour is consistent everywhere', () => {
+    const { container } = render(<StatusPill status="overdue" />);
+    expect(container.firstChild).toHaveClass('pill', 'pill-overdue');
+  });
+});
+
+describe('Money', () => {
+  it('formats with thousands separators and a rupee prefix', () => {
+    render(<Money amount={145000} />);
+    expect(screen.getByText('Rs 145,000')).toBeInTheDocument();
+  });
+
+  it('renders zero rather than blank', () => {
+    render(<Money amount={0} />);
+    expect(screen.getByText('Rs 0')).toBeInTheDocument();
+  });
+});
+```
+
+- [ ] **Step 3: Run the test to verify it fails**
+
+Run: `npx vitest run src/renderer`
+Expected: FAIL — cannot resolve `./StatusPill`.
+
+- [ ] **Step 4: Write the shared components**
+
+Create `src/renderer/components/Money.tsx`:
+
+```tsx
+import { formatRupees } from '../../main/domain/money';
+
+export function Money({ amount }: { amount: number }): JSX.Element {
+  return <span className="money">Rs {formatRupees(amount)}</span>;
+}
+```
+
+Create `src/renderer/components/StatusPill.tsx`:
+
+```tsx
+import type { InstallmentStatus } from '../../main/domain/types';
+
+const LABELS: Record<InstallmentStatus, string> = {
+  paid: 'Paid',
+  partial: 'Partial',
+  due: 'Due',
+  overdue: 'Overdue',
+};
+
+export function StatusPill({ status }: { status: InstallmentStatus }): JSX.Element {
+  return <span className={`pill pill-${status}`}>{LABELS[status]}</span>;
+}
+```
+
+Create `src/renderer/components/Field.tsx`:
+
+```tsx
+import type { ReactNode } from 'react';
+
+export function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      {children}
+      {hint ? <span className="field-hint">{hint}</span> : null}
+    </label>
+  );
+}
+```
+
+- [ ] **Step 5: Write the shell**
+
+Create `src/renderer/App.tsx`:
+
+```tsx
+import { useState } from 'react';
+import { Stock } from './screens/Stock';
+import { NewSale } from './screens/NewSale';
+import { Account } from './screens/Account';
+import { RecordPayment } from './screens/RecordPayment';
+import { Search } from './screens/Search';
+import { Settings } from './screens/Settings';
+
+export type Screen =
+  | 'stock'
+  | 'newSale'
+  | 'account'
+  | 'recordPayment'
+  | 'search'
+  | 'settings';
+
+const NAV: { screen: Screen; label: string }[] = [
+  { screen: 'search', label: 'Search' },
+  { screen: 'stock', label: 'Stock' },
+  { screen: 'newSale', label: 'New Sale' },
+  { screen: 'recordPayment', label: 'Record Payment' },
+  { screen: 'settings', label: 'Settings' },
+];
+
+export function App(): JSX.Element {
+  const [screen, setScreen] = useState<Screen>('search');
+  const [saleId, setSaleId] = useState<number | null>(null);
+
+  function openAccount(id: number): void {
+    setSaleId(id);
+    setScreen('account');
+  }
+
+  return (
+    <div className="app">
+      <nav className="nav">
+        <div className="brand">Showroom</div>
+        {NAV.map((item) => (
+          <button
+            key={item.screen}
+            className={screen === item.screen ? 'nav-item nav-item-active' : 'nav-item'}
+            onClick={() => setScreen(item.screen)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      <main className="main">
+        {screen === 'search' && <Search onOpenAccount={openAccount} />}
+        {screen === 'stock' && <Stock />}
+        {screen === 'newSale' && <NewSale onCreated={openAccount} />}
+        {screen === 'recordPayment' && <RecordPayment onOpenAccount={openAccount} />}
+        {screen === 'account' && saleId !== null && <Account saleId={saleId} />}
+        {screen === 'account' && saleId === null && (
+          <p className="empty">Pick a sale from Search to see its account.</p>
+        )}
+        {screen === 'settings' && <Settings />}
+      </main>
+    </div>
+  );
+}
+```
+
+Create `src/renderer/main.tsx`:
+
+```tsx
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import './styles.css';
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+```
+
+- [ ] **Step 6: Write the stylesheet**
+
+Create `src/renderer/styles.css`:
+
+```css
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --line: #dfe3e8;
+  --text: #16202c;
+  --muted: #5d6b7a;
+  --accent: #1b64c4;
+  --paid: #157a4a;
+  --partial: #9a6b00;
+  --due: #40506180;
+  --overdue: #b3261e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app { display: grid; grid-template-columns: 208px 1fr; min-height: 100vh; }
+
+.nav { background: var(--panel); border-right: 1px solid var(--line); padding: 16px 10px; }
+.brand { font-weight: 700; font-size: 18px; padding: 4px 10px 16px; }
+.nav-item {
+  display: block; width: 100%; text-align: left; padding: 9px 10px; margin-bottom: 2px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text);
+  font-size: 14px; cursor: pointer;
+}
+.nav-item:hover { background: var(--bg); }
+.nav-item-active { background: var(--accent); color: #fff; }
+
+.main { padding: 22px 26px; }
+h2 { margin: 0 0 16px; font-size: 20px; }
+.empty { color: var(--muted); }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+th { color: var(--muted); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.field { display: block; margin-bottom: 12px; }
+.field-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.field-hint { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+input, select, textarea {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 6px; font-size: 14px; font-family: inherit; background: #fff;
+}
+
+button.primary {
+  background: var(--accent); color: #fff; border: 0; border-radius: 6px;
+  padding: 9px 16px; font-size: 14px; cursor: pointer;
+}
+button.primary:disabled { opacity: 0.5; cursor: default; }
+
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
+.pill-paid { background: var(--paid); }
+.pill-partial { background: var(--partial); }
+.pill-due { background: var(--due); }
+.pill-overdue { background: var(--overdue); }
+
+.money { font-variant-numeric: tabular-nums; }
+.error { color: var(--overdue); font-size: 13px; margin-top: 8px; }
+.row { display: flex; gap: 14px; }
+.row > * { flex: 1; }
+```
+
+- [ ] **Step 7: Run the test to verify it passes**
+
+Run: `npx vitest run src/renderer`
+Expected: PASS — 7 tests. (`App.tsx` will not compile until Tasks 19–23 create the screens; the component tests here do not import it.)
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add package.json package-lock.json vitest.config.ts vitest.setup.ts src/renderer/App.tsx src/renderer/main.tsx src/renderer/styles.css src/renderer/components
+git commit -m "feat: React shell, navigation and shared money/status components"
+```
+
+---
