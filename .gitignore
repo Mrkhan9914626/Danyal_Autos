@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+out/
+build/
+release/
+*.asar
+
+# Electron / native
+.electron-builder/
+*.node
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Test / coverage
+coverage/
+.vitest/
+
+# Local application data (never commit real showroom records)
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+images/
+backups/
+*.snapshot.zip
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
