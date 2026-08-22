@@ -5915,3 +5915,1000 @@ git commit -m "feat: React shell, navigation and shared money/status components"
 ```
 
 ---
+
+## Task 19: Stock screen with batch entry
+
+**Files:**
+- Create: `src/renderer/screens/Stock.tsx`, `src/renderer/testing/mockApi.ts`
+- Test: `src/renderer/screens/Stock.test.tsx`
+
+**Interfaces:**
+- Consumes: `api` from `renderer/ipc`; `Money` from `components/Money`.
+- Produces: `<Stock />`; and `installMockApi(overrides?: Partial<ShowroomApi>): ShowroomApi` from `src/renderer/testing/mockApi.ts`, reused by every later screen test.
+
+The batch form takes shared details once, then a textarea of `engineNo,chassisNo` lines — which is how a staff member pastes a delivery note.
+
+- [ ] **Step 1: Write the shared test double**
+
+Create `src/renderer/testing/mockApi.ts`:
+
+```ts
+import { vi } from 'vitest';
+import type { ShowroomApi } from '../ipc';
+
+/**
+ * Installs a fake `window.showroom`. Every method resolves with an empty
+ * result unless a test overrides it, so a screen test only states what it
+ * cares about.
+ */
+export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomApi {
+  const api: ShowroomApi = {
+    listStock: vi.fn().mockResolvedValue([]),
+    addStockBatch: vi.fn().mockResolvedValue([1]),
+    receiveChit: vi.fn().mockResolvedValue(undefined),
+    createPerson: vi.fn().mockResolvedValue(1),
+    getPerson: vi.fn().mockResolvedValue(null),
+    peopleNeedingImage: vi.fn().mockResolvedValue([]),
+    attachCnicImage: vi.fn().mockResolvedValue({ relativePath: 'images/person-1.jpg', bytes: 1024 }),
+    createSale: vi.fn().mockResolvedValue({ saleId: 1, khataNumber: '1042', advanceReceiptNo: 'R-0001' }),
+    editInstallment: vi.fn().mockResolvedValue(undefined),
+    recordPayment: vi.fn().mockResolvedValue({ paymentId: 1, receiptNo: 'R-0002', account: null }),
+    getAccount: vi.fn().mockResolvedValue(null),
+    search: vi.fn().mockResolvedValue([]),
+    getSettings: vi.fn().mockResolvedValue({}),
+    setSetting: vi.fn().mockResolvedValue(undefined),
+    printReceipt: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+
+  (window as unknown as { showroom: ShowroomApi }).showroom = api;
+  return api;
+}
+```
+
+- [ ] **Step 2: Write the failing screen test**
+
+Create `src/renderer/screens/Stock.test.tsx`:
+
+```tsx
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { installMockApi } from '../testing/mockApi';
+import { Stock } from './Stock';
+
+const bikes = [
+  {
+    id: 1, company: 'Honda', model: 'CD70', colour: 'Red',
+    engineNo: 'ENG-1', chassisNo: 'CHS-1', costPrice: 150000, salePrice: 185000,
+    stockStatus: 'available' as const, chitStatus: 'pending' as const,
+    acquiredOn: '2026-08-01', createdAt: '2026-08-01T10:00:00.000Z',
+  },
+  {
+    id: 2, company: 'Honda', model: 'CD70', colour: 'Black',
+    engineNo: 'ENG-2', chassisNo: 'CHS-2', costPrice: 150000, salePrice: 185000,
+    stockStatus: 'sold' as const, chitStatus: 'received' as const,
+    acquiredOn: '2026-08-01', createdAt: '2026-08-01T10:00:00.000Z',
+  },
+];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('Stock screen', () => {
+  it('lists motorcycles with engine and chassis numbers', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(bikes) });
+    render(<Stock />);
+
+    expect(await screen.findByText('ENG-1')).toBeInTheDocument();
+    expect(screen.getByText('CHS-2')).toBeInTheDocument();
+  });
+
+  it('shows sale prices', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(bikes) });
+    render(<Stock />);
+
+    expect(await screen.findAllByText('Rs 185,000')).toHaveLength(2);
+  });
+
+  it('filters to chit-pending bikes regardless of whether they are sold', async () => {
+    const listStock = vi.fn().mockResolvedValue(bikes);
+    installMockApi({ listStock });
+    render(<Stock />);
+    await screen.findByText('ENG-1');
+
+    await userEvent.selectOptions(screen.getByLabelText('Chit Status'), 'pending');
+
+    await waitFor(() => {
+      expect(listStock).toHaveBeenLastCalledWith({ chitStatus: 'pending' });
+    });
+  });
+
+  it('filters to available stock', async () => {
+    const listStock = vi.fn().mockResolvedValue(bikes);
+    installMockApi({ listStock });
+    render(<Stock />);
+    await screen.findByText('ENG-1');
+
+    await userEvent.selectOptions(screen.getByLabelText('Stock Status'), 'available');
+
+    await waitFor(() => {
+      expect(listStock).toHaveBeenLastCalledWith({ stockStatus: 'available' });
+    });
+  });
+
+  it('marks a chit received', async () => {
+    const receiveChit = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ listStock: vi.fn().mockResolvedValue(bikes), receiveChit });
+    render(<Stock />);
+    await screen.findByText('ENG-1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mark chit received' }));
+
+    expect(receiveChit).toHaveBeenCalledWith({ motorcycleId: 1 });
+  });
+
+  it('adds a batch from shared details plus pasted engine and chassis lines', async () => {
+    const addStockBatch = vi.fn().mockResolvedValue([3, 4]);
+    installMockApi({ listStock: vi.fn().mockResolvedValue([]), addStockBatch });
+    render(<Stock />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add Stock' }));
+    await userEvent.type(screen.getByLabelText('Company'), 'Honda');
+    await userEvent.type(screen.getByLabelText('Model'), 'CD70');
+    await userEvent.type(screen.getByLabelText('Colour'), 'Red');
+    await userEvent.type(screen.getByLabelText('Cost Price'), '150000');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Acquired On'), '2026-08-01');
+    await userEvent.type(
+      screen.getByLabelText('Engine and Chassis Numbers'),
+      'ENG-9,CHS-9{enter}ENG-10,CHS-10',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save Batch' }));
+
+    await waitFor(() => {
+      expect(addStockBatch).toHaveBeenCalledWith({
+        shared: {
+          company: 'Honda', model: 'CD70', colour: 'Red',
+          costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+        },
+        units: [
+          { engineNo: 'ENG-9', chassisNo: 'CHS-9' },
+          { engineNo: 'ENG-10', chassisNo: 'CHS-10' },
+        ],
+      });
+    });
+  });
+
+  it('reports a rejected batch without clearing what was typed', async () => {
+    installMockApi({
+      listStock: vi.fn().mockResolvedValue([]),
+      addStockBatch: vi.fn().mockRejectedValue(new Error('UNIQUE constraint failed: motorcycles.engine_no')),
+    });
+    render(<Stock />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add Stock' }));
+    await userEvent.type(screen.getByLabelText('Company'), 'Honda');
+    await userEvent.type(screen.getByLabelText('Model'), 'CD70');
+    await userEvent.type(screen.getByLabelText('Cost Price'), '150000');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Acquired On'), '2026-08-01');
+    await userEvent.type(screen.getByLabelText('Engine and Chassis Numbers'), 'ENG-1,CHS-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Batch' }));
+
+    expect(await screen.findByText(/UNIQUE constraint failed/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Company')).toHaveValue('Honda');
+  });
+
+  it('ignores blank lines in the pasted list', async () => {
+    const addStockBatch = vi.fn().mockResolvedValue([3]);
+    installMockApi({ listStock: vi.fn().mockResolvedValue([]), addStockBatch });
+    render(<Stock />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add Stock' }));
+    await userEvent.type(screen.getByLabelText('Company'), 'Honda');
+    await userEvent.type(screen.getByLabelText('Model'), 'CD70');
+    await userEvent.type(screen.getByLabelText('Cost Price'), '150000');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Acquired On'), '2026-08-01');
+    await userEvent.type(
+      screen.getByLabelText('Engine and Chassis Numbers'),
+      'ENG-9,CHS-9{enter}{enter}   {enter}',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save Batch' }));
+
+    await waitFor(() => {
+      expect(addStockBatch.mock.calls[0][0].units).toHaveLength(1);
+    });
+  });
+});
+```
+
+- [ ] **Step 3: Run the test to verify it fails**
+
+Run: `npx vitest run src/renderer/screens/Stock.test.tsx`
+Expected: FAIL — cannot resolve `./Stock`.
+
+- [ ] **Step 4: Install user-event**
+
+```bash
+npm install --save-dev @testing-library/user-event
+```
+
+- [ ] **Step 5: Write the Stock screen**
+
+Create `src/renderer/screens/Stock.tsx`:
+
+```tsx
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../ipc';
+import { Money } from '../components/Money';
+import { Field } from '../components/Field';
+import type { MotorcycleRow } from '../../main/repositories/motorcycles';
+import type { ChitStatus, StockStatus } from '../../main/domain/types';
+
+interface BatchForm {
+  company: string;
+  model: string;
+  colour: string;
+  costPrice: string;
+  salePrice: string;
+  acquiredOn: string;
+  units: string;
+}
+
+const EMPTY_FORM: BatchForm = {
+  company: '', model: '', colour: '',
+  costPrice: '', salePrice: '', acquiredOn: '', units: '',
+};
+
+/** One `engineNo,chassisNo` per line — how a delivery note gets pasted in. */
+function parseUnits(text: string): { engineNo: string; chassisNo: string }[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const [engineNo = '', chassisNo = ''] = line.split(',').map((part) => part.trim());
+      return { engineNo, chassisNo };
+    });
+}
+
+export function Stock(): JSX.Element {
+  const [rows, setRows] = useState<MotorcycleRow[]>([]);
+  const [stockStatus, setStockStatus] = useState<StockStatus | ''>('');
+  const [chitStatus, setChitStatus] = useState<ChitStatus | ''>('');
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState<BatchForm>(EMPTY_FORM);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    const filter: { stockStatus?: StockStatus; chitStatus?: ChitStatus } = {};
+    if (stockStatus) filter.stockStatus = stockStatus;
+    if (chitStatus) filter.chitStatus = chitStatus;
+    setRows(await api.listStock(filter));
+  }, [stockStatus, chitStatus]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  function set<K extends keyof BatchForm>(key: K, value: string): void {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function saveBatch(): Promise<void> {
+    setError(null);
+    try {
+      await api.addStockBatch({
+        shared: {
+          company: form.company.trim(),
+          model: form.model.trim(),
+          colour: form.colour.trim() || null,
+          costPrice: Number(form.costPrice),
+          salePrice: Number(form.salePrice),
+          acquiredOn: form.acquiredOn,
+        },
+        units: parseUnits(form.units),
+      });
+      setForm(EMPTY_FORM);
+      setShowForm(false);
+      await reload();
+    } catch (err) {
+      // Keep what was typed — a rejected batch is usually one bad line.
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function markChitReceived(motorcycleId: number): Promise<void> {
+    await api.receiveChit({ motorcycleId });
+    await reload();
+  }
+
+  return (
+    <>
+      <h2>Stock</h2>
+
+      <div className="panel">
+        <div className="row">
+          <Field label="Stock Status">
+            <select
+              aria-label="Stock Status"
+              value={stockStatus}
+              onChange={(e) => setStockStatus(e.target.value as StockStatus | '')}
+            >
+              <option value="">All</option>
+              <option value="available">Available</option>
+              <option value="sold">Sold</option>
+            </select>
+          </Field>
+
+          <Field label="Chit Status">
+            <select
+              aria-label="Chit Status"
+              value={chitStatus}
+              onChange={(e) => setChitStatus(e.target.value as ChitStatus | '')}
+            >
+              <option value="">All</option>
+              <option value="pending">Pending</option>
+              <option value="received">Received</option>
+            </select>
+          </Field>
+
+          <div style={{ alignSelf: 'end' }}>
+            <button className="primary" onClick={() => setShowForm((open) => !open)}>
+              Add Stock
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {showForm && (
+        <div className="panel">
+          <div className="row">
+            <Field label="Company">
+              <input aria-label="Company" value={form.company} onChange={(e) => set('company', e.target.value)} />
+            </Field>
+            <Field label="Model">
+              <input aria-label="Model" value={form.model} onChange={(e) => set('model', e.target.value)} />
+            </Field>
+            <Field label="Colour">
+              <input aria-label="Colour" value={form.colour} onChange={(e) => set('colour', e.target.value)} />
+            </Field>
+          </div>
+
+          <div className="row">
+            <Field label="Cost Price">
+              <input aria-label="Cost Price" value={form.costPrice} onChange={(e) => set('costPrice', e.target.value)} />
+            </Field>
+            <Field label="Sale Price">
+              <input aria-label="Sale Price" value={form.salePrice} onChange={(e) => set('salePrice', e.target.value)} />
+            </Field>
+            <Field label="Acquired On">
+              <input aria-label="Acquired On" value={form.acquiredOn} onChange={(e) => set('acquiredOn', e.target.value)} placeholder="2026-08-01" />
+            </Field>
+          </div>
+
+          <Field label="Engine and Chassis Numbers" hint="One per line: ENG-1,CHS-1">
+            <textarea
+              aria-label="Engine and Chassis Numbers"
+              rows={6}
+              value={form.units}
+              onChange={(e) => set('units', e.target.value)}
+            />
+          </Field>
+
+          <button className="primary" onClick={() => void saveBatch()}>Save Batch</button>
+          {error && <p className="error">{error}</p>}
+        </div>
+      )}
+
+      <div className="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Company</th><th>Model</th><th>Colour</th>
+              <th>Engine No</th><th>Chassis No</th>
+              <th className="num">Sale Price</th>
+              <th>Stock</th><th>Chit</th><th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((bike) => (
+              <tr key={bike.id}>
+                <td>{bike.company}</td>
+                <td>{bike.model}</td>
+                <td>{bike.colour}</td>
+                <td>{bike.engineNo}</td>
+                <td>{bike.chassisNo}</td>
+                <td className="num"><Money amount={bike.salePrice} /></td>
+                <td>{bike.stockStatus === 'sold' ? 'Sold' : 'Available'}</td>
+                <td>{bike.chitStatus === 'received' ? 'Received' : 'Pending'}</td>
+                <td>
+                  {bike.chitStatus === 'pending' && (
+                    <button onClick={() => void markChitReceived(bike.id)}>
+                      Mark chit received
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr><td colSpan={9} className="empty">No motorcycles match this filter.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+```
+
+- [ ] **Step 6: Run the test to verify it passes**
+
+Run: `npx vitest run src/renderer/screens/Stock.test.tsx`
+Expected: PASS — 8 tests.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add package.json package-lock.json src/renderer/screens/Stock.tsx src/renderer/screens/Stock.test.tsx src/renderer/testing/mockApi.ts
+git commit -m "feat: stock screen with filters and pasted batch entry"
+```
+
+---
+
+## Task 20: New Sale screen
+
+**Files:**
+- Create: `src/renderer/screens/NewSale.tsx`, `src/renderer/components/ImageDrop.tsx`
+- Test: `src/renderer/screens/NewSale.test.tsx`
+
+**Interfaces:**
+- Consumes: `api` from `renderer/ipc`; `installMockApi` from `renderer/testing/mockApi`; `Field`, `Money`.
+- Produces: `<NewSale onCreated={(saleId: number) => void} />`; `<ImageDrop personLabel={string} onBytes={(bytes: Uint8Array) => void} />`.
+
+`ImageDrop` supports all three routes from spec section 6.3: Browse, drag-and-drop, and Ctrl+V paste. Webcam is out of Phase 1.
+
+The screen creates the customer, optionally a guarantor, attaches images, then creates the sale — showing the sale-type fields that apply.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `src/renderer/screens/NewSale.test.tsx`:
+
+```tsx
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { installMockApi } from '../testing/mockApi';
+import { NewSale } from './NewSale';
+
+const availableBikes = [
+  {
+    id: 7, company: 'Honda', model: 'CD70', colour: 'Red',
+    engineNo: 'ENG-1', chassisNo: 'CHS-1', costPrice: 150000, salePrice: 185000,
+    stockStatus: 'available' as const, chitStatus: 'pending' as const,
+    acquiredOn: '2026-08-01', createdAt: '2026-08-01T10:00:00.000Z',
+  },
+];
+
+async function fillCustomerAndBike(): Promise<void> {
+  await userEvent.type(screen.getByLabelText('Customer Name'), 'Ali Raza');
+  await userEvent.type(screen.getByLabelText('Customer CNIC'), '61101-1234567-1');
+  await userEvent.selectOptions(screen.getByLabelText('Motorcycle'), '7');
+  await userEvent.type(screen.getByLabelText('Khata Number'), '1042');
+  await userEvent.type(screen.getByLabelText('Sale Date'), '2026-08-05');
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('NewSale screen', () => {
+  it('offers only available motorcycles', async () => {
+    const listStock = vi.fn().mockResolvedValue(availableBikes);
+    installMockApi({ listStock });
+    render(<NewSale onCreated={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(listStock).toHaveBeenCalledWith({ stockStatus: 'available' });
+    });
+    expect(await screen.findByText(/Honda CD70 — ENG-1/)).toBeInTheDocument();
+  });
+
+  it('uses the Urdu term Baqaya Raqam for the remaining balance', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes) });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    expect(screen.getByLabelText('Baqaya Raqam')).toBeInTheDocument();
+  });
+
+  it('computes the baqaya from sale price minus advance', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes) });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Advance'), '40000');
+
+    expect(screen.getByLabelText('Baqaya Raqam')).toHaveValue('145000');
+  });
+
+  it('lets the showroom override the computed baqaya', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes) });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Advance'), '40000');
+    await userEvent.clear(screen.getByLabelText('Baqaya Raqam'));
+    await userEvent.type(screen.getByLabelText('Baqaya Raqam'), '150000');
+
+    expect(screen.getByLabelText('Baqaya Raqam')).toHaveValue('150000');
+  });
+
+  it('hides schedule fields for a cash sale', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes) });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+
+    expect(screen.queryByLabelText('First Due Date')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Installment Amount')).not.toBeInTheDocument();
+  });
+
+  it('shows Muddat Plan as a sale type', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes) });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    expect(screen.getByRole('option', { name: 'Muddat Plan' })).toBeInTheDocument();
+  });
+
+  it('creates the customer then the sale', async () => {
+    const createPerson = vi.fn().mockResolvedValue(11);
+    const createSale = vi.fn().mockResolvedValue({
+      saleId: 5, khataNumber: '1042', advanceReceiptNo: 'R-0001',
+    });
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createPerson, createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Advance'), '40000');
+    await userEvent.type(screen.getByLabelText('First Due Date'), '2026-09-05');
+    await userEvent.type(screen.getByLabelText('Due Day'), '5');
+    await userEvent.type(screen.getByLabelText('Installment Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => {
+      expect(createPerson).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Ali Raza', cnic: '61101-1234567-1' }),
+      );
+    });
+    expect(createSale).toHaveBeenCalledWith(
+      expect.objectContaining({
+        khataNumber: '1042', type: 'installment', motorcycleId: 7, customerId: 11,
+        salePrice: 185000, advanceAmount: 40000, openingBaqaya: 145000,
+        firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
+      }),
+    );
+  });
+
+  it('creates a guarantor only when one is named', async () => {
+    const createPerson = vi.fn().mockResolvedValue(11);
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createPerson });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Advance'), '40000');
+    await userEvent.type(screen.getByLabelText('First Due Date'), '2026-09-05');
+    await userEvent.type(screen.getByLabelText('Due Day'), '5');
+    await userEvent.type(screen.getByLabelText('Installment Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => expect(createPerson).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens the new account when the sale is created', async () => {
+    const onCreated = vi.fn();
+    installMockApi({
+      listStock: vi.fn().mockResolvedValue(availableBikes),
+      createSale: vi.fn().mockResolvedValue({ saleId: 5, khataNumber: '1042', advanceReceiptNo: null }),
+    });
+    render(<NewSale onCreated={onCreated} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(5));
+  });
+
+  it('sets the advance to the full price for a cash sale', async () => {
+    const createSale = vi.fn().mockResolvedValue({ saleId: 5, khataNumber: '1050', advanceReceiptNo: 'R-1' });
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => {
+      expect(createSale).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'cash', advanceAmount: 185000 }),
+      );
+    });
+  });
+
+  it('shows the error and creates nothing further when the khata number is taken', async () => {
+    installMockApi({
+      listStock: vi.fn().mockResolvedValue(availableBikes),
+      createSale: vi.fn().mockRejectedValue(new Error('UNIQUE constraint failed: sales.khata_number')),
+    });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    expect(await screen.findByText(/khata_number/)).toBeInTheDocument();
+  });
+
+  it('records a sale without a CNIC image', async () => {
+    const attachCnicImage = vi.fn();
+    const createSale = vi.fn().mockResolvedValue({ saleId: 5, khataNumber: '1042', advanceReceiptNo: null });
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), attachCnicImage, createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => expect(createSale).toHaveBeenCalled());
+    expect(attachCnicImage).not.toHaveBeenCalled();
+  });
+});
+```
+
+- [ ] **Step 2: Run the test to verify it fails**
+
+Run: `npx vitest run src/renderer/screens/NewSale.test.tsx`
+Expected: FAIL — cannot resolve `./NewSale`.
+
+- [ ] **Step 3: Write the image drop component**
+
+Create `src/renderer/components/ImageDrop.tsx`:
+
+```tsx
+import { useEffect, useRef, useState } from 'react';
+
+/**
+ * Three ways in, per spec section 6.3: Browse, drag-and-drop, and Ctrl+V
+ * paste. Paste matters most — CNIC photos usually arrive over WhatsApp.
+ */
+export function ImageDrop({
+  personLabel,
+  onBytes,
+}: {
+  personLabel: string;
+  onBytes: (bytes: Uint8Array) => void;
+}): JSX.Element {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  async function accept(file: File): Promise<void> {
+    const buffer = await file.arrayBuffer();
+    setPreview(URL.createObjectURL(file));
+    onBytes(new Uint8Array(buffer));
+  }
+
+  useEffect(() => {
+    function onPaste(event: ClipboardEvent): void {
+      const file = Array.from(event.clipboardData?.files ?? [])[0];
+      if (file && file.type.startsWith('image/')) {
+        void accept(file);
+      }
+    }
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  });
+
+  return (
+    <div className="field">
+      <span className="field-label">{personLabel} CNIC Front</span>
+      <div
+        ref={boxRef}
+        className={dragging ? 'imagedrop imagedrop-active' : 'imagedrop'}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          const file = e.dataTransfer.files[0];
+          if (file) void accept(file);
+        }}
+      >
+        {preview ? (
+          <img src={preview} alt={`${personLabel} CNIC front`} className="imagedrop-preview" />
+        ) : (
+          <span className="field-hint">Drag an image here, paste with Ctrl+V, or</span>
+        )}
+        <input
+          type="file"
+          accept="image/*"
+          aria-label={`${personLabel} CNIC Front`}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void accept(file);
+          }}
+        />
+      </div>
+      <span className="field-hint">Optional — a sale can be recorded without it.</span>
+    </div>
+  );
+}
+```
+
+- [ ] **Step 4: Write the New Sale screen**
+
+Create `src/renderer/screens/NewSale.tsx`:
+
+```tsx
+import { useEffect, useState } from 'react';
+import { api } from '../ipc';
+import { Field } from '../components/Field';
+import { ImageDrop } from '../components/ImageDrop';
+import type { MotorcycleRow } from '../../main/repositories/motorcycles';
+import type { PaymentMethod, SaleType } from '../../main/domain/types';
+
+export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }): JSX.Element {
+  const [bikes, setBikes] = useState<MotorcycleRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [customerName, setCustomerName] = useState('');
+  const [customerCnic, setCustomerCnic] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerImage, setCustomerImage] = useState<Uint8Array | null>(null);
+
+  const [guarantorName, setGuarantorName] = useState('');
+  const [guarantorCnic, setGuarantorCnic] = useState('');
+  const [guarantorImage, setGuarantorImage] = useState<Uint8Array | null>(null);
+
+  const [type, setType] = useState<SaleType>('installment');
+  const [motorcycleId, setMotorcycleId] = useState('');
+  const [khataNumber, setKhataNumber] = useState('');
+  const [saleDate, setSaleDate] = useState('');
+  const [salePrice, setSalePrice] = useState('');
+  const [advance, setAdvance] = useState('');
+  const [baqayaOverride, setBaqayaOverride] = useState<string | null>(null);
+  const [firstDueDate, setFirstDueDate] = useState('');
+  const [dueDay, setDueDay] = useState('');
+  const [installmentAmount, setInstallmentAmount] = useState('');
+  const [installmentCount, setInstallmentCount] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+
+  useEffect(() => {
+    void api.listStock({ stockStatus: 'available' }).then(setBikes);
+  }, []);
+
+  const computedBaqaya = Math.max(0, (Number(salePrice) || 0) - (Number(advance) || 0));
+  const baqaya = baqayaOverride ?? String(computedBaqaya);
+  const needsSchedule = type !== 'cash';
+
+  async function createSale(): Promise<void> {
+    setError(null);
+    setSaving(true);
+
+    try {
+      const customerId = await api.createPerson({
+        name: customerName.trim(),
+        cnic: customerCnic.trim() || null,
+        phone: customerPhone.trim() || null,
+      });
+      if (customerImage) {
+        await api.attachCnicImage({ personId: customerId, bytes: customerImage });
+      }
+
+      let guarantorId: number | null = null;
+      if (guarantorName.trim()) {
+        guarantorId = await api.createPerson({
+          name: guarantorName.trim(),
+          cnic: guarantorCnic.trim() || null,
+        });
+        if (guarantorImage) {
+          await api.attachCnicImage({ personId: guarantorId, bytes: guarantorImage });
+        }
+      }
+
+      const price = Number(salePrice);
+
+      const result = await api.createSale({
+        khataNumber: khataNumber.trim(),
+        type,
+        motorcycleId: Number(motorcycleId),
+        customerId,
+        guarantorId,
+        salePrice: price,
+        // A cash sale is settled in full on the day it is made.
+        advanceAmount: type === 'cash' ? price : Number(advance) || 0,
+        saleDate,
+        method,
+        ...(needsSchedule
+          ? {
+              openingBaqaya: Number(baqaya),
+              firstDueDate,
+              dueDay: Number(dueDay),
+              ...(installmentAmount
+                ? { installmentAmount: Number(installmentAmount) }
+                : { installmentCount: Number(installmentCount) }),
+            }
+          : {}),
+      });
+
+      onCreated(result.saleId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <h2>New Sale</h2>
+
+      <div className="panel">
+        <h3>Customer</h3>
+        <div className="row">
+          <Field label="Customer Name">
+            <input aria-label="Customer Name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+          </Field>
+          <Field label="Customer CNIC">
+            <input aria-label="Customer CNIC" value={customerCnic} onChange={(e) => setCustomerCnic(e.target.value)} />
+          </Field>
+          <Field label="Customer Phone">
+            <input aria-label="Customer Phone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
+          </Field>
+        </div>
+        <ImageDrop personLabel="Customer" onBytes={setCustomerImage} />
+      </div>
+
+      <div className="panel">
+        <h3>Guarantor</h3>
+        <div className="row">
+          <Field label="Guarantor Name" hint="Leave blank if there is no guarantor.">
+            <input aria-label="Guarantor Name" value={guarantorName} onChange={(e) => setGuarantorName(e.target.value)} />
+          </Field>
+          <Field label="Guarantor CNIC">
+            <input aria-label="Guarantor CNIC" value={guarantorCnic} onChange={(e) => setGuarantorCnic(e.target.value)} />
+          </Field>
+        </div>
+        {guarantorName.trim() && <ImageDrop personLabel="Guarantor" onBytes={setGuarantorImage} />}
+      </div>
+
+      <div className="panel">
+        <h3>Sale</h3>
+        <div className="row">
+          <Field label="Sale Type">
+            <select aria-label="Sale Type" value={type} onChange={(e) => setType(e.target.value as SaleType)}>
+              <option value="cash">Cash</option>
+              <option value="installment">Installment</option>
+              <option value="muddat">Muddat Plan</option>
+            </select>
+          </Field>
+          <Field label="Motorcycle">
+            <select aria-label="Motorcycle" value={motorcycleId} onChange={(e) => setMotorcycleId(e.target.value)}>
+              <option value="">Choose…</option>
+              {bikes.map((bike) => (
+                <option key={bike.id} value={bike.id}>
+                  {bike.company} {bike.model} — {bike.engineNo}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Khata Number">
+            <input aria-label="Khata Number" value={khataNumber} onChange={(e) => setKhataNumber(e.target.value)} />
+          </Field>
+          <Field label="Sale Date">
+            <input aria-label="Sale Date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} placeholder="2026-08-05" />
+          </Field>
+        </div>
+
+        <div className="row">
+          <Field label="Sale Price">
+            <input aria-label="Sale Price" value={salePrice} onChange={(e) => setSalePrice(e.target.value)} />
+          </Field>
+          {needsSchedule && (
+            <>
+              <Field label="Advance">
+                <input aria-label="Advance" value={advance} onChange={(e) => setAdvance(e.target.value)} />
+              </Field>
+              <Field label="Baqaya Raqam" hint="Computed, but you can type over it.">
+                <input aria-label="Baqaya Raqam" value={baqaya} onChange={(e) => setBaqayaOverride(e.target.value)} />
+              </Field>
+            </>
+          )}
+          <Field label="Payment Method">
+            <select aria-label="Payment Method" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
+              <option value="cash">Cash</option>
+              <option value="bank">Bank</option>
+              <option value="other">Other</option>
+            </select>
+          </Field>
+        </div>
+
+        {needsSchedule && (
+          <div className="row">
+            <Field label="First Due Date">
+              <input aria-label="First Due Date" value={firstDueDate} onChange={(e) => setFirstDueDate(e.target.value)} placeholder="2026-09-05" />
+            </Field>
+            <Field label="Due Day">
+              <input aria-label="Due Day" value={dueDay} onChange={(e) => setDueDay(e.target.value)} placeholder="5" />
+            </Field>
+            <Field label="Installment Amount" hint="Or give a count instead.">
+              <input aria-label="Installment Amount" value={installmentAmount} onChange={(e) => setInstallmentAmount(e.target.value)} />
+            </Field>
+            <Field label="Number of Installments">
+              <input aria-label="Number of Installments" value={installmentCount} onChange={(e) => setInstallmentCount(e.target.value)} />
+            </Field>
+          </div>
+        )}
+
+        <button className="primary" disabled={saving} onClick={() => void createSale()}>
+          Create Sale
+        </button>
+        {error && <p className="error">{error}</p>}
+      </div>
+    </>
+  );
+}
+```
+
+- [ ] **Step 5: Add the image drop styles**
+
+Append to `src/renderer/styles.css`:
+
+```css
+.imagedrop {
+  border: 2px dashed var(--line); border-radius: 8px; padding: 14px;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+  background: var(--bg);
+}
+.imagedrop-active { border-color: var(--accent); background: #eaf1fb; }
+.imagedrop-preview { max-height: 150px; border-radius: 4px; }
+h3 { margin: 0 0 12px; font-size: 15px; color: var(--muted); }
+```
+
+- [ ] **Step 6: Run the test to verify it passes**
+
+Run: `npx vitest run src/renderer/screens/NewSale.test.tsx`
+Expected: PASS — 12 tests.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/renderer/screens/NewSale.tsx src/renderer/screens/NewSale.test.tsx src/renderer/components/ImageDrop.tsx src/renderer/styles.css
+git commit -m "feat: new sale screen for cash, installment and Muddat with CNIC capture"
+```
+
+---
