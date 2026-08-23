@@ -55,6 +55,7 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
   const [newDueDate, setNewDueDate] = useState('');
   const [extensionReason, setExtensionReason] = useState('');
   const [extensionError, setExtensionError] = useState<string | null>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -110,9 +111,22 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
     }
   }
 
+  async function printContract(): Promise<void> {
+    setPrintError(null);
+    try {
+      await api.printContract({ saleId });
+    } catch (err) {
+      setPrintError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <>
-      <h2>Khata {view.sale.khataNumber}</h2>
+      <div className="header-row">
+        <h2>Khata {view.sale.khataNumber}</h2>
+        <button onClick={() => void printContract()}>Print Contract</button>
+      </div>
+      {printError && <p className="error">{printError}</p>}
       {error && <p className="error">{error}</p>}
 
       <div className="panel">

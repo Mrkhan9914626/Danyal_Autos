@@ -406,3 +406,30 @@ describe('Account screen customer history', () => {
     expect(await screen.findByText(/first purchase/)).toBeInTheDocument();
   });
 });
+
+describe('Account screen contract printing', () => {
+  it('prints the contract for this sale', async () => {
+    const printContract = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()), printContract });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Print Contract' }));
+
+    await waitFor(() => expect(printContract).toHaveBeenCalledWith({ saleId: 1 }));
+  });
+
+  it('reports a printing failure without breaking the screen', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      printContract: vi.fn().mockRejectedValue(new Error('No printer found')),
+    });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Print Contract' }));
+
+    expect(await screen.findByText(/No printer found/)).toBeInTheDocument();
+    expect(screen.getByText('Khata 1042')).toBeInTheDocument();
+  });
+});
