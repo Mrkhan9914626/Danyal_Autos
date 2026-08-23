@@ -323,7 +323,10 @@ describe('Account screen customer history', () => {
       {
         saleId: 9, khataNumber: '0988', type: 'cash' as const,
         motorcycle: 'Honda CD70', saleDate: '2024-03-11', salePrice: 160000,
-        outstanding: 0, isComplete: true, latePaymentCount: 0, extensionCount: 0,
+        // Settled but was chronically late before payoff -- latePaymentCount is
+        // nonzero here specifically so the "hide it once settled" test below
+        // is meaningful (a settled 0 wouldn't prove the display logic works).
+        outstanding: 0, isComplete: true, latePaymentCount: 5, extensionCount: 0,
       },
     ],
   };
@@ -373,6 +376,22 @@ describe('Account screen customer history', () => {
     const row = screen.getByText('1042').closest('tr')!;
     expect(within(row).getByText('2')).toBeInTheDocument();
     expect(within(row).getByText('1')).toBeInTheDocument();
+  });
+
+  it('hides the late-payment count for a settled contract instead of showing a reassuring zero', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+    await screen.findByText('0988');
+
+    // Khata 0988 is settled (isComplete: true) but had latePaymentCount: 5
+    // while it was active -- that figure is no longer meaningful once paid
+    // off, so the row should show a dash, not the stale "5".
+    const row = screen.getByText('0988').closest('tr')!;
+    expect(within(row).getByText('—')).toBeInTheDocument();
+    expect(within(row).queryByText('5')).not.toBeInTheDocument();
   });
 
   it('says so for a first-time customer', async () => {

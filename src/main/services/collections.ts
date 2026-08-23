@@ -2,7 +2,6 @@ import type { Db } from '../db/connection';
 import type { IsoDate } from '../domain/types';
 import { buildCollections, type CollectionRow } from '../domain/collections';
 import { listSales } from '../repositories/sales';
-import { listInstallmentsBySale } from '../repositories/installments';
 import { grantExtension } from '../repositories/extensions';
 import {
   logCall,
@@ -12,7 +11,6 @@ import {
   type CallRow,
 } from '../repositories/collectionCalls';
 import { dismissAlert, activeDismissalBySaleId } from '../repositories/dismissals';
-import { findPersonById } from '../repositories/people';
 import { isOnOrBefore } from '../domain/dates';
 import { getAccount } from './payments';
 
@@ -104,5 +102,3 @@ export function dismissCollectionAlert(
 export function getCallHistory(db: Db, saleId: number): CallRow[] {
   return listCallsBySale(db, saleId);
 }
-
-export { listInstallmentsBySale };

@@ -90,6 +90,25 @@ describe('deriveAccount defaulters', () => {
     expect(account.installments.find((i) => i.number === 8)!.status).toBe('overdue');
     expect(account.missedCount).toBe(2);
   });
+
+  it('prefers a Muddat-edited due date over a stale extension that no longer leads', () => {
+    // Installment 8 was extended from 2026-07-05 to 2026-08-10, then later a
+    // Muddat edit renegotiated its due date straight to 2026-08-25 without
+    // touching the extensions table. The edited date is later than the
+    // extension, so it must win and the extension must no longer count.
+    const editedSchedule = schedule.map((row) =>
+      row.id === 8 ? { ...row, dueDate: '2026-08-25' } : row,
+    );
+    const account = deriveAccount(
+      input({
+        installments: editedSchedule,
+        extensionsByInstallmentId: { 8: '2026-08-10' },
+      }),
+    );
+    const eight = account.installments.find((i) => i.number === 8)!;
+    expect(eight.effectiveDueDate).toBe('2026-08-25');
+    expect(eight.isExtended).toBe(false);
+  });
 });
 
 describe('deriveAccount balances', () => {

@@ -117,4 +117,14 @@ describe('dismissals', () => {
 
     expect(activeDismissalBySaleId(db, '2026-11-26')).toEqual({ [saleId]: '2026-12-01' });
   });
+
+  it('does not resurrect an older, longer dismissal once the latest one lapses', () => {
+    dismissAlert(db, { saleId, until: '2027-01-15', madeOn: '2026-11-20' });
+    dismissAlert(db, { saleId, until: '2026-12-01', madeOn: '2026-11-25' });
+
+    // The shorter, more recent dismissal has now lapsed. Even though the
+    // older dismissal's "until" (2027-01-15) is still in the future, it must
+    // not come back to life -- the account should stay visible in collections.
+    expect(activeDismissalBySaleId(db, '2026-12-02')).toEqual({});
+  });
 });

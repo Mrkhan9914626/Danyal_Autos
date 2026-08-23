@@ -355,7 +355,7 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                   <td>{contract.saleDate}</td>
                   <td>{contract.motorcycle}</td>
                   <td className="num"><Money amount={contract.salePrice} /></td>
-                  <td className="num">{contract.latePaymentCount}</td>
+                  <td className="num">{contract.isComplete ? '—' : contract.latePaymentCount}</td>
                   <td className="num">{contract.extensionCount}</td>
                   <td>{contract.isComplete ? 'Settled' : 'Active'}</td>
                 </tr>

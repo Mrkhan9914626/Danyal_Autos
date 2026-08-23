@@ -74,7 +74,8 @@ export function deriveAccount(input: DeriveAccountInput): AccountSummary {
   const views: InstallmentView[] = installments.map((row) => {
     const allocated = allocatedByInstallmentId[row.id] ?? 0;
     const extension = extensionsByInstallmentId[row.id];
-    const effectiveDueDate = extension ?? row.dueDate;
+    const effectiveDueDate =
+      extension !== undefined && extension > row.dueDate ? extension : row.dueDate;
 
     return {
       id: row.id,
@@ -85,7 +86,7 @@ export function deriveAccount(input: DeriveAccountInput): AccountSummary {
       allocated,
       shortfall: Math.max(0, row.amount - allocated),
       status: statusOf(row.amount, allocated, effectiveDueDate, today),
-      isExtended: extension !== undefined,
+      isExtended: extension !== undefined && extension > row.dueDate,
     };
   });
 

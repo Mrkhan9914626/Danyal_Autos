@@ -157,7 +157,7 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('activity:day', schemas.daySchema, ({ date }) => getDayActivity(db, date));
 
-  handle('sales:completed', schemas.listCollectionsSchema, () =>
+  handle('sales:completed', schemas.noPayloadSchema, () =>
     listCompletedSales(db, today()),
   );
 

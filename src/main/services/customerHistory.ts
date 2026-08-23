@@ -16,6 +16,13 @@ export interface PriorContract {
   salePrice: number;
   outstanding: number;
   isComplete: boolean;
+  /**
+   * Count of installments *currently* overdue, derived from live status. Once
+   * a contract is fully paid every installment reaches 'paid' and this drops
+   * to 0 regardless of how late the customer actually was along the way.
+   * Reconstructing real historical lateness from payment timing is deferred
+   * to a future phase.
+   */
   latePaymentCount: number;
   extensionCount: number;
 }
@@ -50,6 +57,10 @@ export function getCustomerHistory(
   for (const sale of listSales(db)) {
     if (sale.customerId !== personId) continue;
 
+    // isDefaulter (and therefore everDefaulted) reflects *current* derived
+    // status only -- a contract that is now fully settled will never trip
+    // this, even if the customer was chronically late before paying it off.
+    // Full historical reconstruction from payment timing is a future phase.
     const account = getAccount(db, sale.id, today);
     if (account.isDefaulter) {
       everDefaulted = true;
