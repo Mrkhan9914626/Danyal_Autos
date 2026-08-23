@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
+import { Dashboard } from './screens/Dashboard';
 import { Stock } from './screens/Stock';
 import { NewSale } from './screens/NewSale';
 import { Account } from './screens/Account';
@@ -11,6 +12,7 @@ import { DailyActivity } from './screens/DailyActivity';
 import { CompletedSales } from './screens/CompletedSales';
 
 export type Screen =
+  | 'dashboard'
   | 'stock'
   | 'newSale'
   | 'account'
@@ -22,6 +24,7 @@ export type Screen =
   | 'settings';
 
 const NAV: { screen: Screen; label: string }[] = [
+  { screen: 'dashboard', label: 'Dashboard' },
   { screen: 'search', label: 'Search' },
   { screen: 'collections', label: 'Collections' },
   { screen: 'stock', label: 'Stock' },
@@ -33,7 +36,7 @@ const NAV: { screen: Screen; label: string }[] = [
 ];
 
 export function App(): JSX.Element {
-  const [screen, setScreen] = useState<Screen>('search');
+  const [screen, setScreen] = useState<Screen>('dashboard');
   const [saleId, setSaleId] = useState<number | null>(null);
 
   function openAccount(id: number): void {
@@ -57,6 +60,7 @@ export function App(): JSX.Element {
       </nav>
 
       <main className="main">
+        {screen === 'dashboard' && <Dashboard />}
         {screen === 'search' && <Search onOpenAccount={openAccount} />}
         {screen === 'stock' && <Stock />}
         {screen === 'newSale' && <NewSale onCreated={openAccount} />}
