@@ -24,6 +24,7 @@ export function ImageDrop({
 
   useEffect(() => {
     function onPaste(event: ClipboardEvent): void {
+      if (!boxRef.current?.contains(document.activeElement)) return;
       const file = Array.from(event.clipboardData?.files ?? [])[0];
       if (file && file.type.startsWith('image/')) {
         void accept(file);
@@ -38,6 +39,7 @@ export function ImageDrop({
       <span className="field-label">{personLabel} CNIC Front</span>
       <div
         ref={boxRef}
+        tabIndex={0}
         className={dragging ? 'imagedrop imagedrop-active' : 'imagedrop'}
         onDragOver={(e) => {
           e.preventDefault();
