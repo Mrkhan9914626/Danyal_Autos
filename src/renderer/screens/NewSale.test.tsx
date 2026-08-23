@@ -43,6 +43,18 @@ describe('NewSale screen', () => {
     expect(await screen.findByText(/Honda CD70 — ENG-1/)).toBeInTheDocument();
   });
 
+  it('shows the selected motorcycle\'s chassis number once chosen', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes) });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    expect(screen.queryByText(/Chassis: CHS-1/)).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText('Motorcycle'), '7');
+
+    expect(screen.getByText('Chassis: CHS-1')).toBeInTheDocument();
+  });
+
   it('uses the Urdu term Baqaya Raqam for the remaining balance', async () => {
     installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes) });
     render(<NewSale onCreated={vi.fn()} />);

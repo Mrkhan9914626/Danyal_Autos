@@ -38,6 +38,8 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
     void api.listStock({ stockStatus: 'available' }).then(setBikes);
   }, []);
 
+  const selectedBike = bikes.find((bike) => String(bike.id) === motorcycleId);
+
   const computedBaqaya = Math.max(0, (Number(salePrice) || 0) - (Number(advance) || 0));
   const baqaya = baqayaOverride ?? String(computedBaqaya);
   const needsSchedule = type !== 'cash';
@@ -167,7 +169,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
               <option value="muddat">Muddat Plan</option>
             </select>
           </Field>
-          <Field label="Motorcycle">
+          <Field label="Motorcycle" hint={selectedBike ? `Chassis: ${selectedBike.chassisNo}` : undefined}>
             <select aria-label="Motorcycle" value={motorcycleId} onChange={(e) => setMotorcycleId(e.target.value)}>
               <option value="">Choose…</option>
               {bikes.map((bike) => (
