@@ -18,6 +18,8 @@ import { searchIndex } from '../repositories/searchIndex';
 import { getAllSettings, setSetting } from '../repositories/settings';
 import { storeCnicImage } from '../files/images';
 import { printReceipt } from '../printing/receipt';
+import { printContract } from '../printing/contract';
+import { getDashboard } from '../services/dashboard';
 import {
   listCollections,
   grantInstallmentExtension,
@@ -163,5 +165,13 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('people:history', schemas.personIdSchema, ({ personId }) =>
     getCustomerHistory(db, personId, today()),
+  );
+
+  handle('print:contract', schemas.printContractSchema, ({ saleId }) =>
+    printContract(db, paths, saleId),
+  );
+
+  handle('dashboard:get', schemas.dashboardSchema, ({ historyMonths }) =>
+    getDashboard(db, today(), historyMonths),
   );
 }

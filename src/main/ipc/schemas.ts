@@ -141,3 +141,8 @@ export const dismissSchema = z.object({
 });
 
 export const daySchema = z.object({ date: isoDate });
+
+export const printContractSchema = z.object({ saleId: z.number().int().positive() });
+export const dashboardSchema = z.object({
+  historyMonths: z.number().int().positive().max(60).optional(),
+});

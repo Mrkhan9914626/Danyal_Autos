@@ -36,6 +36,8 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
       date: '2026-09-05', payments: [], total: 0, advanceTotal: 0, installmentTotal: 0,
     }),
     completedSales: vi.fn().mockResolvedValue([]),
+    printContract: vi.fn().mockResolvedValue(undefined),
+    getDashboard: vi.fn().mockResolvedValue(null),
     ...overrides,
   };
 

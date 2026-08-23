@@ -9,6 +9,7 @@ import type { CollectionRow } from '../main/domain/collections';
 import type { CallOutcome, CallRow } from '../main/repositories/collectionCalls';
 import type { DayActivity, CompletedSale } from '../main/services/activity';
 import type { CustomerHistory } from '../main/services/customerHistory';
+import type { DashboardView } from '../main/services/dashboard';
 
 export interface ShowroomApi {
   listStock(filter?: { stockStatus?: StockStatus; chitStatus?: ChitStatus }): Promise<MotorcycleRow[]>;
@@ -50,6 +51,9 @@ export interface ShowroomApi {
   callHistory(payload: { saleId: number }): Promise<CallRow[]>;
   dayActivity(payload: { date: string }): Promise<DayActivity>;
   completedSales(): Promise<CompletedSale[]>;
+
+  printContract(payload: { saleId: number }): Promise<void>;
+  getDashboard(payload?: { historyMonths?: number }): Promise<DashboardView>;
 }
 
 declare global {

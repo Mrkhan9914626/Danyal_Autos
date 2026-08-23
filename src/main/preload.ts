@@ -35,6 +35,9 @@ const api = {
   callHistory: (payload: unknown) => ipcRenderer.invoke('collections:callHistory', payload),
   dayActivity: (payload: unknown) => ipcRenderer.invoke('activity:day', payload),
   completedSales: () => ipcRenderer.invoke('sales:completed', {}),
+
+  printContract: (payload: unknown) => ipcRenderer.invoke('print:contract', payload),
+  getDashboard: (payload: unknown) => ipcRenderer.invoke('dashboard:get', payload ?? {}),
 };
 
 contextBridge.exposeInMainWorld('showroom', api);
