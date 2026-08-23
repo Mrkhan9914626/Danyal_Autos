@@ -7,6 +7,8 @@ import { RecordPayment } from './screens/RecordPayment';
 import { Search } from './screens/Search';
 import { Settings } from './screens/Settings';
 import { Collections } from './screens/Collections';
+import { DailyActivity } from './screens/DailyActivity';
+import { CompletedSales } from './screens/CompletedSales';
 
 export type Screen =
   | 'stock'
@@ -60,6 +62,8 @@ export function App(): JSX.Element {
         {screen === 'newSale' && <NewSale onCreated={openAccount} />}
         {screen === 'recordPayment' && <RecordPayment onOpenAccount={openAccount} />}
         {screen === 'collections' && <Collections onOpenAccount={openAccount} />}
+        {screen === 'dailyActivity' && <DailyActivity />}
+        {screen === 'completedSales' && <CompletedSales onOpenAccount={openAccount} />}
         {screen === 'account' && saleId !== null && <Account saleId={saleId} />}
         {screen === 'account' && saleId === null && (
           <p className="empty">Pick a sale from Search to see its account.</p>
