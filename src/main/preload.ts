@@ -13,6 +13,7 @@ const api = {
   getPerson: (payload: unknown) => ipcRenderer.invoke('people:get', payload),
   peopleNeedingImage: () => ipcRenderer.invoke('people:needingImage', {}),
   attachCnicImage: (payload: unknown) => ipcRenderer.invoke('people:attachImage', payload),
+  customerHistory: (payload: unknown) => ipcRenderer.invoke('people:history', payload),
 
   createSale: (payload: unknown) => ipcRenderer.invoke('sales:create', payload),
   editInstallment: (payload: unknown) => ipcRenderer.invoke('sales:editInstallment', payload),

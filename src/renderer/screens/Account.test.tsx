@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { installMockApi } from '../testing/mockApi';
 
@@ -304,5 +304,86 @@ describe('Account screen extensions and calls', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Extension' }));
 
     expect(await screen.findByText(/must move the due date later/)).toBeInTheDocument();
+  });
+});
+
+describe('Account screen customer history', () => {
+  const history = {
+    personId: 11,
+    name: 'Ali Raza',
+    totalPaid: 168500,
+    totalOutstanding: 14000,
+    everDefaulted: true,
+    contracts: [
+      {
+        saleId: 1, khataNumber: '1042', type: 'installment' as const,
+        motorcycle: 'Honda CD70', saleDate: '2026-08-05', salePrice: 185000,
+        outstanding: 14000, isComplete: false, latePaymentCount: 2, extensionCount: 1,
+      },
+      {
+        saleId: 9, khataNumber: '0988', type: 'cash' as const,
+        motorcycle: 'Honda CD70', saleDate: '2024-03-11', salePrice: 160000,
+        outstanding: 0, isComplete: true, latePaymentCount: 0, extensionCount: 0,
+      },
+    ],
+  };
+
+  it("lists the customer's previous contracts", async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('0988')).toBeInTheDocument();
+    expect(screen.getByText('2024-03-11')).toBeInTheDocument();
+  });
+
+  it('shows lifetime totals', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Rs 168,500')).toBeInTheDocument();
+  });
+
+  it('warns that this customer has defaulted before', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/has been a defaulter before/)).toBeInTheDocument();
+  });
+
+  it('shows late payments and extensions per contract', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue(history),
+    });
+    render(<Account saleId={1} />);
+    await screen.findByText('0988');
+
+    // Two late, one extension on the current contract (khata 1042's history row).
+    // Scoped to that row because the Payment Schedule table's own "#" column
+    // coincidentally also renders a bare "2" for its second installment.
+    const row = screen.getByText('1042').closest('tr')!;
+    expect(within(row).getByText('2')).toBeInTheDocument();
+    expect(within(row).getByText('1')).toBeInTheDocument();
+  });
+
+  it('says so for a first-time customer', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      customerHistory: vi.fn().mockResolvedValue({
+        ...history, contracts: [], totalPaid: 0, totalOutstanding: 0, everDefaulted: false,
+      }),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/first purchase/)).toBeInTheDocument();
   });
 });

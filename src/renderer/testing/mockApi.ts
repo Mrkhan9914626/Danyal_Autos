@@ -15,6 +15,10 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
     getPerson: vi.fn().mockResolvedValue(null),
     peopleNeedingImage: vi.fn().mockResolvedValue([]),
     attachCnicImage: vi.fn().mockResolvedValue({ relativePath: 'images/person-1.jpg', bytes: 1024 }),
+    customerHistory: vi.fn().mockResolvedValue({
+      personId: 11, name: 'Ali Raza', contracts: [],
+      totalPaid: 0, totalOutstanding: 0, everDefaulted: false,
+    }),
     createSale: vi.fn().mockResolvedValue({ saleId: 1, khataNumber: '1042', advanceReceiptNo: 'R-0001' }),
     editInstallment: vi.fn().mockResolvedValue(undefined),
     recordPayment: vi.fn().mockResolvedValue({ paymentId: 1, receiptNo: 'R-0002', account: null }),

@@ -26,6 +26,7 @@ import {
   getCallHistory,
 } from '../services/collections';
 import { getDayActivity, listCompletedSales } from '../services/activity';
+import { getCustomerHistory } from '../services/customerHistory';
 
 export interface IpcContext {
   db: Db;
@@ -158,5 +159,9 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('sales:completed', schemas.listCollectionsSchema, () =>
     listCompletedSales(db, today()),
+  );
+
+  handle('people:history', schemas.personIdSchema, ({ personId }) =>
+    getCustomerHistory(db, personId, today()),
   );
 }

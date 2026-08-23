@@ -5,6 +5,7 @@ import { Money } from '../components/Money';
 import { StatusPill } from '../components/StatusPill';
 import { Field } from '../components/Field';
 import type { AccountView } from '../../main/services/payments';
+import type { CustomerHistory } from '../../main/services/customerHistory';
 import type { PersonRow } from '../../main/repositories/people';
 import type { CallRow } from '../../main/repositories/collectionCalls';
 
@@ -49,6 +50,7 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
   const [draftAmount, setDraftAmount] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [calls, setCalls] = useState<CallRow[]>([]);
+  const [history, setHistory] = useState<CustomerHistory | null>(null);
   const [extending, setExtending] = useState<number | null>(null);
   const [newDueDate, setNewDueDate] = useState('');
   const [extensionReason, setExtensionReason] = useState('');
@@ -56,8 +58,10 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
 
   const reload = useCallback(async () => {
     try {
-      setView(await api.getAccount({ saleId }));
+      const account = await api.getAccount({ saleId });
+      setView(account);
       setCalls(await api.callHistory({ saleId }));
+      setHistory(await api.customerHistory({ personId: account.customer.id }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -316,6 +320,57 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
           </tbody>
         </table>
       </div>
+
+      {history && (
+        <div className="panel">
+          <h3>Customer History</h3>
+
+          {history.everDefaulted && (
+            <p className="error">This customer has been a defaulter before.</p>
+          )}
+
+          <div className="row">
+            <div>
+              <div className="field-label">Paid With Us, All Time</div>
+              <strong><Money amount={history.totalPaid} /></strong>
+            </div>
+            <div>
+              <div className="field-label">Still Owed, All Contracts</div>
+              <strong><Money amount={history.totalOutstanding} /></strong>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Khata</th><th>Date</th><th>Motorcycle</th>
+                <th className="num">Price</th><th className="num">Late</th>
+                <th className="num">Extensions</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.contracts.map((contract) => (
+                <tr key={contract.saleId}>
+                  <td>{contract.khataNumber}</td>
+                  <td>{contract.saleDate}</td>
+                  <td>{contract.motorcycle}</td>
+                  <td className="num"><Money amount={contract.salePrice} /></td>
+                  <td className="num">{contract.latePaymentCount}</td>
+                  <td className="num">{contract.extensionCount}</td>
+                  <td>{contract.isComplete ? 'Settled' : 'Active'}</td>
+                </tr>
+              ))}
+              {history.contracts.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="empty">
+                    This is the customer's first purchase.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

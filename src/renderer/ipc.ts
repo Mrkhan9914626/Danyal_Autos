@@ -8,6 +8,7 @@ import type { ChitStatus, PaymentMethod, StockStatus } from '../main/domain/type
 import type { CollectionRow } from '../main/domain/collections';
 import type { CallOutcome, CallRow } from '../main/repositories/collectionCalls';
 import type { DayActivity, CompletedSale } from '../main/services/activity';
+import type { CustomerHistory } from '../main/services/customerHistory';
 
 export interface ShowroomApi {
   listStock(filter?: { stockStatus?: StockStatus; chitStatus?: ChitStatus }): Promise<MotorcycleRow[]>;
@@ -23,6 +24,7 @@ export interface ShowroomApi {
   attachCnicImage(payload: { personId: number; bytes: Uint8Array }): Promise<{
     relativePath: string; bytes: number;
   }>;
+  customerHistory(payload: { personId: number }): Promise<CustomerHistory>;
 
   createSale(payload: CreateSaleInput): Promise<CreateSaleResult>;
   editInstallment(payload: { installmentId: number; dueDate: string; amount: number }): Promise<void>;
