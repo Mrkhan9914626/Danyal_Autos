@@ -218,3 +218,91 @@ describe('Account screen', () => {
     expect(await screen.findByText('No CNIC image')).toBeInTheDocument();
   });
 });
+
+describe('Account screen extensions and calls', () => {
+  it('offers an extension on each unpaid installment', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    // Two installments, neither paid.
+    expect(screen.getAllByRole('button', { name: 'Extend' })).toHaveLength(2);
+  });
+
+  it('offers no extension on a paid installment', async () => {
+    const view = accountView();
+    view.installments[0].status = 'paid';
+    view.installments[0].allocated = 8500;
+    view.installments[0].shortfall = 0;
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(view) });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    expect(screen.getAllByRole('button', { name: 'Extend' })).toHaveLength(1);
+  });
+
+  it('grants an extension on the chosen installment', async () => {
+    const grantExtension = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()), grantExtension });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Extend' })[1]);
+    await userEvent.type(screen.getByLabelText('New Due Date'), '2027-01-05');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Extension' }));
+
+    await waitFor(() => {
+      expect(grantExtension).toHaveBeenCalledWith({
+        installmentId: 102, newDueDate: '2027-01-05', reason: null,
+      });
+    });
+  });
+
+  it('marks an extended installment in the schedule', async () => {
+    const view = accountView();
+    view.installments[1].isExtended = true;
+    view.installments[1].effectiveDueDate = '2026-11-20';
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(view) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/\(extended\)/)).toBeInTheDocument();
+  });
+
+  it('lists the call history', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      callHistory: vi.fn().mockResolvedValue([
+        { id: 1, saleId: 1, calledOn: '2026-11-20', outcome: 'promised', notes: 'Friday' },
+      ]),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Promised to pay')).toBeInTheDocument();
+    expect(screen.getByText('Friday')).toBeInTheDocument();
+  });
+
+  it('says so when nobody has called yet', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      callHistory: vi.fn().mockResolvedValue([]),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/No collection calls logged/)).toBeInTheDocument();
+  });
+
+  it('shows the error when an extension is rejected', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView()),
+      grantExtension: vi.fn().mockRejectedValue(new Error('An extension must move the due date later')),
+    });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Extend' })[0]);
+    await userEvent.type(screen.getByLabelText('New Due Date'), '2026-01-01');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Extension' }));
+
+    expect(await screen.findByText(/must move the due date later/)).toBeInTheDocument();
+  });
+});

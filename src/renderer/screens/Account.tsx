@@ -3,13 +3,23 @@ import type { JSX } from 'react';
 import { api } from '../ipc';
 import { Money } from '../components/Money';
 import { StatusPill } from '../components/StatusPill';
+import { Field } from '../components/Field';
 import type { AccountView } from '../../main/services/payments';
 import type { PersonRow } from '../../main/repositories/people';
+import type { CallRow } from '../../main/repositories/collectionCalls';
 
 const KIND_LABELS: Record<string, string> = {
   advance: 'Advance',
   installment: 'Installment',
   opening_balance: 'Opening Balance',
+};
+
+const CALL_LABELS: Record<string, string> = {
+  promised: 'Promised to pay',
+  no_answer: 'No answer',
+  refused: 'Refused',
+  paid: 'Paid',
+  other: 'Other',
 };
 
 function Person({ role, person }: { role: string; person: PersonRow | null }): JSX.Element {
@@ -38,10 +48,16 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
   const [draftDate, setDraftDate] = useState('');
   const [draftAmount, setDraftAmount] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [calls, setCalls] = useState<CallRow[]>([]);
+  const [extending, setExtending] = useState<number | null>(null);
+  const [newDueDate, setNewDueDate] = useState('');
+  const [extensionReason, setExtensionReason] = useState('');
+  const [extensionError, setExtensionError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
       setView(await api.getAccount({ saleId }));
+      setCalls(await api.callHistory({ saleId }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -70,6 +86,23 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function saveExtension(installmentId: number): Promise<void> {
+    setExtensionError(null);
+    try {
+      await api.grantExtension({
+        installmentId,
+        newDueDate,
+        reason: extensionReason.trim() || null,
+      });
+      setExtending(null);
+      setNewDueDate('');
+      setExtensionReason('');
+      await reload();
+    } catch (err) {
+      setExtensionError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -142,6 +175,7 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                 <th>#</th><th>Due Date</th>
                 <th className="num">Amount</th><th className="num">Paid</th>
                 <th className="num">Shortfall</th><th>Status</th>
+                <th />
                 {isMuddat && <th />}
               </tr>
             </thead>
@@ -179,6 +213,11 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                     {row.shortfall > 0 ? <Money amount={row.shortfall} /> : '—'}
                   </td>
                   <td><StatusPill status={row.status} /></td>
+                  <td>
+                    {row.status !== 'paid' && (
+                      <button onClick={() => setExtending(row.id)}>Extend</button>
+                    )}
+                  </td>
                   {isMuddat && (
                     <td>
                       {editing === row.id ? (
@@ -224,6 +263,55 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
             ))}
             {view.payments.length === 0 && (
               <tr><td colSpan={5} className="empty">No payments recorded yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {extending !== null && (
+        <div className="panel">
+          <h3>Extend Installment</h3>
+          <div className="row">
+            <Field label="New Due Date">
+              <input
+                aria-label="New Due Date"
+                value={newDueDate}
+                onChange={(e) => setNewDueDate(e.target.value)}
+                placeholder="2027-01-05"
+              />
+            </Field>
+            <Field label="Extension Reason">
+              <input
+                aria-label="Extension Reason"
+                value={extensionReason}
+                onChange={(e) => setExtensionReason(e.target.value)}
+              />
+            </Field>
+          </div>
+          <button className="primary" onClick={() => void saveExtension(extending)}>
+            Save Extension
+          </button>
+          <button onClick={() => setExtending(null)}>Cancel</button>
+          {extensionError && <p className="error">{extensionError}</p>}
+        </div>
+      )}
+
+      <div className="panel">
+        <h3>Collection Calls</h3>
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Outcome</th><th>Notes</th></tr>
+          </thead>
+          <tbody>
+            {calls.map((call) => (
+              <tr key={call.id}>
+                <td>{call.calledOn}</td>
+                <td>{CALL_LABELS[call.outcome]}</td>
+                <td>{call.notes ?? '—'}</td>
+              </tr>
+            ))}
+            {calls.length === 0 && (
+              <tr><td colSpan={3} className="empty">No collection calls logged.</td></tr>
             )}
           </tbody>
         </table>
