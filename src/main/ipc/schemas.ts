@@ -50,8 +50,10 @@ export const personIdSchema = z.object({ personId: z.number().int().positive() }
 
 export const attachImageSchema = z.object({
   personId: z.number().int().positive(),
-  /** Raw file bytes from Browse, drag-drop or paste. */
-  bytes: z.instanceof(Uint8Array),
+  /** Raw file bytes from Browse, drag-drop or paste. Capped well above any real CNIC photo. */
+  bytes: z.instanceof(Uint8Array).refine((b) => b.byteLength <= 20 * 1024 * 1024, {
+    message: 'That image is too large — please use a photo under 20 MB.',
+  }),
 });
 
 export const createSaleSchema = z.object({
@@ -89,6 +91,21 @@ export const saleIdSchema = z.object({ saleId: z.number().int().positive() });
 
 export const searchSchema = z.object({ query: z.string() });
 
-export const setSettingSchema = z.object({ key: nonEmpty, value: z.string() });
+export const settingKeySchema = z.enum([
+  'showroom_name',
+  'showroom_address',
+  'showroom_phone',
+  'receipt_prefix',
+  'defaulter_threshold',
+]);
+
+export const setSettingSchema = z
+  .object({ key: settingKeySchema, value: z.string() })
+  .refine(
+    (data) => data.key !== 'defaulter_threshold' || /^[1-9]\d*$/.test(data.value),
+    { message: 'Defaulter threshold must be a whole number of at least 1.', path: ['value'] },
+  );
 
 export const printReceiptSchema = z.object({ paymentId: z.number().int().positive() });
+
+export const noPayloadSchema = z.object({});

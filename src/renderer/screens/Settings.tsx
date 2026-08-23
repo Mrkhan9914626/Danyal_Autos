@@ -14,22 +14,30 @@ const EDITABLE = [
 export function Settings(): JSX.Element {
   const [values, setValues] = useState<Record<string, string> | null>(null);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void api.getSettings().then(setValues);
+    api.getSettings().then(setValues).catch((err) => {
+      setError(err instanceof Error ? err.message : String(err));
+    });
   }, []);
 
-  if (!values) return <p className="empty">Loading…</p>;
+  if (!values) return <p className={error ? 'error' : 'empty'}>{error ?? 'Loading…'}</p>;
 
   const nextReceipt = `${values.receipt_prefix}${String(
     Number(values.receipt_counter) + 1,
   ).padStart(4, '0')}`;
 
   async function save(): Promise<void> {
-    for (const { key } of EDITABLE) {
-      await api.setSetting({ key, value: values![key] ?? '' });
+    setError(null);
+    try {
+      for (const { key } of EDITABLE) {
+        await api.setSetting({ key, value: values![key] ?? '' });
+      }
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
-    setSaved(true);
   }
 
   return (
@@ -64,6 +72,7 @@ export function Settings(): JSX.Element {
 
         <button className="primary" onClick={() => void save()}>Save Settings</button>
         {saved && <p className="field-hint">Saved.</p>}
+        {error && <p className="error">{error}</p>}
       </div>
     </>
   );

@@ -7,7 +7,7 @@ import {
 } from '../domain/schedule';
 import { insertSale, findSaleById } from '../repositories/sales';
 import { insertInstallments, updateInstallment } from '../repositories/installments';
-import { insertPayment } from '../repositories/payments';
+import { insertPayment, allocatedByInstallmentId } from '../repositories/payments';
 import { markMotorcycleSold, findMotorcycleById } from '../repositories/motorcycles';
 import { findPersonById } from '../repositories/people';
 import { nextReceiptNumber } from '../repositories/settings';
@@ -145,6 +145,20 @@ export function editMuddatInstallment(
   installmentId: number,
   patch: { dueDate: IsoDate; amount: number },
 ): void {
+  const row = db
+    .prepare('SELECT sale_id AS saleId FROM installments WHERE id = ?')
+    .get(installmentId) as { saleId: number } | undefined;
+  if (!row) {
+    throw new Error(`Installment ${installmentId} not found`);
+  }
+
+  const allocated = allocatedByInstallmentId(db, row.saleId)[installmentId] ?? 0;
+  if (patch.amount < allocated) {
+    throw new Error(
+      `This installment already has Rs ${allocated.toLocaleString('en-PK')} allocated — the new amount can't be less than that.`,
+    );
+  }
+
   updateInstallment(db, installmentId, patch);
 }
 

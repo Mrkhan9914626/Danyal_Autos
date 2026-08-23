@@ -47,6 +47,11 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
     if (!khataNumber.trim()) return 'Enter the khata number.';
     if (!saleDate) return 'Enter the sale date.';
     if (!salePrice || Number(salePrice) <= 0) return 'Enter the sale price.';
+    if (needsSchedule) {
+      if (!firstDueDate) return 'Enter the first due date.';
+      if (!dueDay || Number(dueDay) < 1 || Number(dueDay) > 31) return 'Enter a due day between 1 and 31.';
+      if (!installmentAmount && !installmentCount) return 'Enter an installment amount or a count.';
+    }
     return null;
   }
 
@@ -177,12 +182,12 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
 
         <div className="row">
           <Field label="Sale Price">
-            <input aria-label="Sale Price" value={salePrice} onChange={(e) => setSalePrice(e.target.value)} />
+            <input aria-label="Sale Price" value={salePrice} onChange={(e) => { setSalePrice(e.target.value); setBaqayaOverride(null); }} />
           </Field>
           {needsSchedule && (
             <>
               <Field label="Advance">
-                <input aria-label="Advance" value={advance} onChange={(e) => setAdvance(e.target.value)} />
+                <input aria-label="Advance" value={advance} onChange={(e) => { setAdvance(e.target.value); setBaqayaOverride(null); }} />
               </Field>
               <Field label="Baqaya Raqam" hint="Computed, but you can type over it.">
                 <input aria-label="Baqaya Raqam" value={baqaya} onChange={(e) => setBaqayaOverride(e.target.value)} />

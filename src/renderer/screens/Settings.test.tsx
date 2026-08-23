@@ -79,4 +79,20 @@ describe('Settings screen', () => {
 
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
   });
+
+  it('shows an error and does not confirm when saving fails', async () => {
+    const setSetting = vi.fn().mockRejectedValue(
+      new Error('Defaulter threshold must be a whole number of at least 1.'),
+    );
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setSetting });
+    render(<Settings />);
+
+    await screen.findByLabelText('Showroom Name');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+
+    expect(
+      await screen.findByText('Defaulter threshold must be a whole number of at least 1.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
 });

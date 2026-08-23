@@ -37,33 +37,46 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
   const [editing, setEditing] = useState<number | null>(null);
   const [draftDate, setDraftDate] = useState('');
   const [draftAmount, setDraftAmount] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    setView(await api.getAccount({ saleId }));
+    try {
+      setView(await api.getAccount({ saleId }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   }, [saleId]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  if (!view) return <p className="empty">Loading…</p>;
+  if (!view) {
+    return <p className={error ? 'error' : 'empty'}>{error ?? 'Loading…'}</p>;
+  }
 
   const isMuddat = view.sale.type === 'muddat';
   const scheduleMismatch = isMuddat && view.scheduleTotal !== view.sale.openingBaqaya;
 
   async function saveRow(installmentId: number): Promise<void> {
-    await api.editInstallment({
-      installmentId,
-      dueDate: draftDate,
-      amount: Number(draftAmount),
-    });
-    setEditing(null);
-    await reload();
+    try {
+      await api.editInstallment({
+        installmentId,
+        dueDate: draftDate,
+        amount: Number(draftAmount),
+      });
+      setEditing(null);
+      setError(null);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   return (
     <>
       <h2>Khata {view.sale.khataNumber}</h2>
+      {error && <p className="error">{error}</p>}
 
       <div className="panel">
         <div className="row">

@@ -117,7 +117,12 @@ export function listMotorcycles(
 }
 
 export function markMotorcycleSold(db: Db, id: number): void {
-  db.prepare(`UPDATE motorcycles SET stock_status = 'sold' WHERE id = ?`).run(id);
+  const result = db
+    .prepare(`UPDATE motorcycles SET stock_status = 'sold' WHERE id = ? AND stock_status = 'available'`)
+    .run(id);
+  if (result.changes === 0) {
+    throw new Error('That motorcycle has already been sold.');
+  }
 }
 
 export function setChitStatus(db: Db, id: number, status: ChitStatus): void {

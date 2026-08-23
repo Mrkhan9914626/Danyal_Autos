@@ -33,6 +33,10 @@ export async function storeCnicImage(
       .jpeg({ quality: JPEG_QUALITY })
       .toFile(destination);
   } catch (cause) {
+    const code = (cause as NodeJS.ErrnoException)?.code;
+    if (code) {
+      throw new Error(`Could not save the image (${code}). Check available disk space and try again.`, { cause });
+    }
     throw new Error('That file is not a readable image', { cause });
   }
 

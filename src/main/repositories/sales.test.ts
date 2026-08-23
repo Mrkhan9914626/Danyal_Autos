@@ -107,14 +107,13 @@ describe('installments repository', () => {
   it('inserts a generated schedule and reads it back in order', () => {
     const saleId = insertSale(db, sale(), NOW);
     insertInstallments(db, saleId, [
+      { number: 3, dueDate: '2026-11-05', amount: 5500 },
       { number: 1, dueDate: '2026-09-05', amount: 8500 },
       { number: 2, dueDate: '2026-10-05', amount: 8500 },
-      { number: 3, dueDate: '2026-11-05', amount: 5500 },
     ]);
 
     const rows = listInstallmentsBySale(db, saleId);
-    expect(rows).toHaveLength(3);
-    expect(rows[0].number).toBe(1);
+    expect(rows.map((r) => r.number)).toEqual([1, 2, 3]);
     expect(rows[2].amount).toBe(5500);
     expect(rows[0].saleId).toBe(saleId);
   });

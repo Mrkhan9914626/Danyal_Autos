@@ -50,7 +50,7 @@ export function ImageDrop({
           e.preventDefault();
           setDragging(false);
           const file = e.dataTransfer.files[0];
-          if (file) void accept(file);
+          if (file && file.type.startsWith('image/')) void accept(file);
         }}
       >
         {preview ? (

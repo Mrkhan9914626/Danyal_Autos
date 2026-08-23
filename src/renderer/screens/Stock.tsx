@@ -42,10 +42,15 @@ export function Stock(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    const filter: { stockStatus?: StockStatus; chitStatus?: ChitStatus } = {};
-    if (stockStatus) filter.stockStatus = stockStatus;
-    if (chitStatus) filter.chitStatus = chitStatus;
-    setRows(await api.listStock(filter));
+    try {
+      const filter: { stockStatus?: StockStatus; chitStatus?: ChitStatus } = {};
+      if (stockStatus) filter.stockStatus = stockStatus;
+      if (chitStatus) filter.chitStatus = chitStatus;
+      setRows(await api.listStock(filter));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   }, [stockStatus, chitStatus]);
 
   useEffect(() => {
@@ -80,13 +85,18 @@ export function Stock(): JSX.Element {
   }
 
   async function markChitReceived(motorcycleId: number): Promise<void> {
-    await api.receiveChit({ motorcycleId });
-    await reload();
+    try {
+      await api.receiveChit({ motorcycleId });
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   return (
     <>
       <h2>Stock</h2>
+      {error && <p className="error">{error}</p>}
 
       <div className="panel">
         <div className="row">
@@ -158,7 +168,6 @@ export function Stock(): JSX.Element {
           </Field>
 
           <button className="primary" onClick={() => void saveBatch()}>Save Batch</button>
-          {error && <p className="error">{error}</p>}
         </div>
       )}
 

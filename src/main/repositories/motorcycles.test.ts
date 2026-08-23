@@ -60,6 +60,13 @@ describe('motorcycles repository', () => {
     expect(row.chitStatus).toBe('pending');
   });
 
+  it('refuses to sell a motorcycle that is already sold', () => {
+    const id = insertMotorcycle(db, bike(), NOW);
+    markMotorcycleSold(db, id);
+
+    expect(() => markMotorcycleSold(db, id)).toThrow('That motorcycle has already been sold.');
+  });
+
   it('receives a chit independently of sale state', () => {
     const id = insertMotorcycle(db, bike(), NOW);
     setChitStatus(db, id, 'received');

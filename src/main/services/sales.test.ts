@@ -9,6 +9,7 @@ import { listPaymentsBySale } from '../repositories/payments';
 import { searchIndex } from '../repositories/searchIndex';
 import { createPerson } from './people';
 import { addMotorcycleBatch } from './stock';
+import { recordPayment } from './payments';
 import { createSale, editMuddatInstallment, type CreateSaleInput } from './sales';
 
 const NOW = '2026-08-22T10:00:00.000Z';
@@ -273,5 +274,70 @@ describe('createSale — muddat', () => {
     expect(updated[2].dueDate).toBe('2026-11-25');
     expect(updated[2].amount).toBe(15000);
     expect(updated[0].amount).toBe(rows[0].amount);
+  });
+});
+
+describe('editMuddatInstallment — allocated money', () => {
+  function muddatSale(overrides: Partial<CreateSaleInput> = {}) {
+    return createSale(
+      db,
+      {
+        khataNumber: '1188',
+        type: 'muddat',
+        motorcycleId,
+        customerId,
+        salePrice: 185000,
+        advanceAmount: 55000,
+        saleDate: '2026-08-10',
+        method: 'cash',
+        firstDueDate: '2026-09-10',
+        dueDay: 10,
+        installmentCount: 4,
+        ...overrides,
+      },
+      NOW,
+    );
+  }
+
+  it('allows raising an installment amount to at least its already-allocated total', () => {
+    const { saleId } = muddatSale();
+    const rows = listInstallmentsBySale(db, saleId);
+
+    recordPayment(
+      db,
+      { saleId, amount: rows[0].amount, method: 'cash', paidAt: NOW },
+      '2026-09-10',
+    );
+
+    editMuddatInstallment(db, rows[0].id, {
+      dueDate: rows[0].dueDate,
+      amount: rows[0].amount + 5000,
+    });
+
+    const updated = listInstallmentsBySale(db, saleId);
+    expect(updated[0].amount).toBe(rows[0].amount + 5000);
+  });
+
+  it('rejects reducing an installment below its already-allocated total, leaving it unchanged', () => {
+    const { saleId } = muddatSale();
+    const rows = listInstallmentsBySale(db, saleId);
+
+    recordPayment(
+      db,
+      { saleId, amount: rows[0].amount, method: 'cash', paidAt: NOW },
+      '2026-09-10',
+    );
+
+    expect(() =>
+      editMuddatInstallment(db, rows[0].id, {
+        dueDate: rows[0].dueDate,
+        amount: rows[0].amount - 1000,
+      }),
+    ).toThrow(
+      `This installment already has Rs ${rows[0].amount.toLocaleString('en-PK')} allocated — the new amount can't be less than that.`,
+    );
+
+    const unchanged = listInstallmentsBySale(db, saleId);
+    expect(unchanged[0].amount).toBe(rows[0].amount);
   });
 });

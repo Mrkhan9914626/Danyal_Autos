@@ -83,7 +83,7 @@ export function RecordPayment({
       <h2>Record Payment</h2>
 
       <div className="panel">
-        <Field label="Find Account" hint="Khata number, customer name, CNIC or phone.">
+        <Field label="Find Account" hint="Khata number or customer name.">
           <input
             aria-label="Find Account"
             value={query}

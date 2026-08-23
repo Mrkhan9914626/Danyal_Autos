@@ -7,9 +7,6 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { installMockApi } from '../testing/mockApi';
 
-// Initialize window.showroom before importing Account to ensure api gets the mocked value
-installMockApi();
-
 import { Account } from './Account';
 
 function accountView(overrides: Record<string, unknown> = {}) {
@@ -179,6 +176,29 @@ describe('Account screen', () => {
         installmentId: 101, dueDate: '2026-09-05', amount: 15000,
       });
     });
+  });
+
+  it('shows an error and keeps the row in edit mode when a Muddat edit is rejected', async () => {
+    const view = accountView();
+    view.sale.type = 'muddat';
+    const editInstallment = vi.fn().mockRejectedValue(
+      new Error('This installment already has Rs 3,000 allocated — the new amount can\'t be less than that.'),
+    );
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(view), editInstallment });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const amount = screen.getByLabelText('Amount for installment 1');
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '1000');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText("This installment already has Rs 3,000 allocated — the new amount can't be less than that."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Amount for installment 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 
   it('warns when a Muddat schedule no longer sums to the baqaya', async () => {

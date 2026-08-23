@@ -7,9 +7,6 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { installMockApi } from '../testing/mockApi';
 
-// Initialize window.showroom before importing NewSale to ensure api gets the mocked value
-installMockApi();
-
 import { NewSale } from './NewSale';
 
 const availableBikes = [
@@ -143,6 +140,36 @@ describe('NewSale screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
 
     await waitFor(() => expect(createPerson).toHaveBeenCalledTimes(1));
+  });
+
+  it('creates a guarantor with their own name, CNIC and image when one is named', async () => {
+    const createPerson = vi.fn()
+      .mockResolvedValueOnce(11) // customer
+      .mockResolvedValueOnce(12); // guarantor
+    const attachCnicImage = vi.fn().mockResolvedValue({ relativePath: 'images/person-12.jpg', bytes: 1024 });
+    const createSale = vi.fn().mockResolvedValue({ saleId: 5, khataNumber: '1042', advanceReceiptNo: 'R-0001' });
+    installMockApi({
+      listStock: vi.fn().mockResolvedValue(availableBikes),
+      createPerson, attachCnicImage, createSale,
+    });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.type(screen.getByLabelText('Guarantor Name'), 'Guarantor Sahib');
+    await userEvent.type(screen.getByLabelText('Guarantor CNIC'), '42101-7654321-0');
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => {
+      expect(createPerson).toHaveBeenNthCalledWith(2,
+        expect.objectContaining({ name: 'Guarantor Sahib', cnic: '42101-7654321-0' }),
+      );
+    });
+    expect(createSale).toHaveBeenCalledWith(
+      expect.objectContaining({ guarantorId: 12 }),
+    );
   });
 
   it('opens the new account when the sale is created', async () => {

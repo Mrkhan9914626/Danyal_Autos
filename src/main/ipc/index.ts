@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron';
 import type { ZodType } from 'zod';
+import { ZodError } from 'zod';
 import type { Db } from '../db/connection';
 import type { AppPaths } from '../paths';
 import type { Logger } from '../logger';
@@ -55,6 +56,10 @@ export function registerIpcHandlers(context: IpcContext): void {
         return await run(schema.parse(raw));
       } catch (err) {
         logger.error(`ipc ${channel} failed`, err);
+        if (err instanceof ZodError) {
+          const fields = err.issues.map((issue) => issue.path.join('.') || 'input').join(', ');
+          throw new Error(`Please check these fields and try again: ${fields}.`);
+        }
         throw new Error(err instanceof Error ? err.message : String(err));
       }
     });
@@ -76,7 +81,7 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('people:get', schemas.personIdSchema, ({ personId }) => getPerson(db, personId));
 
-  handle('people:needingImage', schemas.listStockSchema, () =>
+  handle('people:needingImage', schemas.noPayloadSchema, () =>
     listPeopleNeedingCnicImage(db),
   );
 
@@ -107,7 +112,7 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('search:query', schemas.searchSchema, ({ query }) => searchIndex(db, query));
 
-  handle('settings:getAll', schemas.listStockSchema, () => getAllSettings(db));
+  handle('settings:getAll', schemas.noPayloadSchema, () => getAllSettings(db));
 
   handle('settings:set', schemas.setSettingSchema, ({ key, value }) =>
     setSetting(db, key, value),
