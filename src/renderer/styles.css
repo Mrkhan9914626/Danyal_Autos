@@ -75,3 +75,10 @@ button.primary:disabled { opacity: 0.5; cursor: default; }
 .imagedrop-active { border-color: var(--accent); background: #eaf1fb; }
 .imagedrop-preview { max-height: 150px; border-radius: 4px; }
 h3 { margin: 0 0 12px; font-size: 15px; color: var(--muted); }
+
+.hit {
+  display: block; width: 100%; text-align: left; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: #fff;
+  margin-bottom: 4px; font-size: 14px; cursor: pointer;
+}
+.hit:hover { border-color: var(--accent); }
