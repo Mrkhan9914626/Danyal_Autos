@@ -125,19 +125,19 @@ export const listCollectionsSchema = z.object({
 export const grantExtensionSchema = z.object({
   installmentId: z.number().int().positive(),
   newDueDate: isoDate,
-  reason: z.string().nullish(),
+  reason: z.string().nullable().default(null),
 });
 
 export const logCallSchema = z.object({
   saleId: z.number().int().positive(),
   outcome: callOutcomeSchema,
-  notes: z.string().nullish(),
+  notes: z.string().nullable().default(null),
 });
 
 export const dismissSchema = z.object({
   saleId: z.number().int().positive(),
   until: isoDate,
-  reason: z.string().nullish(),
+  reason: z.string().nullable().default(null),
 });
 
 export const daySchema = z.object({ date: isoDate });
