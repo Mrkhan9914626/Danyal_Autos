@@ -85,6 +85,11 @@ export function listPaymentsBySale(db: Db, saleId: number): PaymentRow[] {
   return rows.map(toPayment);
 }
 
+export function listAllPayments(db: Db): PaymentRow[] {
+  const rows = db.prepare('SELECT * FROM payments ORDER BY paid_at, id').all() as RawPayment[];
+  return rows.map(toPayment);
+}
+
 /** Payment history follows the person, not the sale (PRD section 9). */
 export function listPaymentsByPerson(db: Db, personId: number): PaymentRow[] {
   const rows = db
