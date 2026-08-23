@@ -16,6 +16,7 @@ import { findMotorcycleById, type MotorcycleRow } from '../repositories/motorcyc
 import { findPersonById, type PersonRow } from '../repositories/people';
 import { getSetting, nextReceiptNumber } from '../repositories/settings';
 import { indexEntity } from '../repositories/searchIndex';
+import { extensionsByInstallmentId } from '../repositories/extensions';
 
 export interface RecordPaymentInput {
   saleId: number;
@@ -55,8 +56,7 @@ export function getAccount(db: Db, saleId: number, today: IsoDate): AccountView 
     installments,
     allocatedByInstallmentId: allocatedByInstallmentId(db, saleId),
     unappliedCredit: unappliedCredit(db, saleId),
-    // The extensions table arrives in Phase 2; until then nothing is extended.
-    extensionsByInstallmentId: {},
+    extensionsByInstallmentId: extensionsByInstallmentId(db, saleId),
     today,
     defaulterThreshold: Number(getSetting(db, 'defaulter_threshold')),
   });

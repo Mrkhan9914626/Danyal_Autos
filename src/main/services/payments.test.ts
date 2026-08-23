@@ -7,6 +7,8 @@ import { createPerson } from './people';
 import { addMotorcycleBatch } from './stock';
 import { createSale } from './sales';
 import { recordPayment, getAccount } from './payments';
+import { grantExtension } from '../repositories/extensions';
+import { listInstallmentsBySale } from '../repositories/installments';
 
 const NOW = '2026-08-22T10:00:00.000Z';
 const TODAY = '2026-11-20';
@@ -200,5 +202,42 @@ describe('getAccount', () => {
 
   it('throws for an unknown sale', () => {
     expect(() => getAccount(db, 999, TODAY)).toThrow('Sale 999 not found');
+  });
+});
+
+describe('getAccount with extensions', () => {
+  it('uses the extended date as the effective due date', () => {
+    const [first] = listInstallmentsBySale(db, saleId);
+    grantExtension(db, {
+      installmentId: first.id, newDueDate: '2026-12-20', grantedOn: '2026-09-04',
+    });
+
+    const account = getAccount(db, saleId, TODAY);
+    const row = account.installments[0];
+
+    expect(row.effectiveDueDate).toBe('2026-12-20');
+    expect(row.isExtended).toBe(true);
+    expect(row.status).toBe('due');
+  });
+
+  it('drops the missed count when an overdue installment is extended', () => {
+    expect(getAccount(db, saleId, TODAY).missedCount).toBe(3);
+
+    const [first] = listInstallmentsBySale(db, saleId);
+    grantExtension(db, {
+      installmentId: first.id, newDueDate: '2026-12-20', grantedOn: '2026-09-04',
+    });
+
+    expect(getAccount(db, saleId, TODAY).missedCount).toBe(2);
+  });
+
+  it('counts an extension whose new date has also passed', () => {
+    const [first] = listInstallmentsBySale(db, saleId);
+    grantExtension(db, {
+      installmentId: first.id, newDueDate: '2026-10-01', grantedOn: '2026-09-04',
+    });
+
+    expect(getAccount(db, saleId, TODAY).installments[0].status).toBe('overdue');
+    expect(getAccount(db, saleId, TODAY).missedCount).toBe(3);
   });
 });
