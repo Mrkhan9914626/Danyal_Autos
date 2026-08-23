@@ -158,13 +158,14 @@ describe('NewSale screen', () => {
     await fillCustomerAndBike();
     await userEvent.type(screen.getByLabelText('Guarantor Name'), 'Guarantor Sahib');
     await userEvent.type(screen.getByLabelText('Guarantor CNIC'), '42101-7654321-0');
+    await userEvent.type(screen.getByLabelText('Guarantor Phone'), '0300-1234567');
     await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
     await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
     await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
 
     await waitFor(() => {
       expect(createPerson).toHaveBeenNthCalledWith(2,
-        expect.objectContaining({ name: 'Guarantor Sahib', cnic: '42101-7654321-0' }),
+        expect.objectContaining({ name: 'Guarantor Sahib', cnic: '42101-7654321-0', phone: '0300-1234567' }),
       );
     });
     expect(createSale).toHaveBeenCalledWith(

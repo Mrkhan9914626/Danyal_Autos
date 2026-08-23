@@ -18,6 +18,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
 
   const [guarantorName, setGuarantorName] = useState('');
   const [guarantorCnic, setGuarantorCnic] = useState('');
+  const [guarantorPhone, setGuarantorPhone] = useState('');
   const [guarantorImage, setGuarantorImage] = useState<Uint8Array | null>(null);
 
   const [type, setType] = useState<SaleType>('installment');
@@ -80,6 +81,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
         guarantorId = await api.createPerson({
           name: guarantorName.trim(),
           cnic: guarantorCnic.trim() || null,
+          phone: guarantorPhone.trim() || null,
         });
         if (guarantorImage) {
           await api.attachCnicImage({ personId: guarantorId, bytes: guarantorImage });
@@ -147,6 +149,9 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
           </Field>
           <Field label="Guarantor CNIC">
             <input aria-label="Guarantor CNIC" value={guarantorCnic} onChange={(e) => setGuarantorCnic(e.target.value)} />
+          </Field>
+          <Field label="Guarantor Phone">
+            <input aria-label="Guarantor Phone" value={guarantorPhone} onChange={(e) => setGuarantorPhone(e.target.value)} />
           </Field>
         </div>
         {guarantorName.trim() && <ImageDrop personLabel="Guarantor" onBytes={setGuarantorImage} />}
