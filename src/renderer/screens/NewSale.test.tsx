@@ -211,4 +211,23 @@ describe('NewSale screen', () => {
     await waitFor(() => expect(createSale).toHaveBeenCalled());
     expect(attachCnicImage).not.toHaveBeenCalled();
   });
+
+  it('shows a validation error and calls nothing when no motorcycle is selected', async () => {
+    const createSale = vi.fn();
+    const createPerson = vi.fn();
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createPerson, createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await userEvent.type(screen.getByLabelText('Customer Name'), 'Ali Raza');
+    await userEvent.type(screen.getByLabelText('Khata Number'), '1042');
+    await userEvent.type(screen.getByLabelText('Sale Date'), '2026-08-05');
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    expect(await screen.findByText('Choose a motorcycle.')).toBeInTheDocument();
+    expect(createPerson).not.toHaveBeenCalled();
+    expect(createSale).not.toHaveBeenCalled();
+  });
 });

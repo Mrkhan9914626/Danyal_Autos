@@ -41,7 +41,22 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
   const baqaya = baqayaOverride ?? String(computedBaqaya);
   const needsSchedule = type !== 'cash';
 
+  function validate(): string | null {
+    if (!customerName.trim()) return 'Enter the customer name.';
+    if (!motorcycleId || Number(motorcycleId) <= 0) return 'Choose a motorcycle.';
+    if (!khataNumber.trim()) return 'Enter the khata number.';
+    if (!saleDate) return 'Enter the sale date.';
+    if (!salePrice || Number(salePrice) <= 0) return 'Enter the sale price.';
+    return null;
+  }
+
   async function createSale(): Promise<void> {
+    const validationError = validate();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
     setError(null);
     setSaving(true);
 
