@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { openInMemoryDatabase } from '../connection';
 import { runMigrations, CURRENT_VERSION } from './index';
+import { up as migration001 } from './001_initial';
 
 function migrated() {
   const db = openInMemoryDatabase();
@@ -19,6 +20,9 @@ describe('runMigrations', () => {
   it('creates every table the system needs', () => {
     expect(tableNames(migrated())).toEqual([
       'allocations',
+      'collection_calls',
+      'dismissals',
+      'extensions',
       'installments',
       'motorcycles',
       'payments',
@@ -89,5 +93,66 @@ describe('runMigrations', () => {
   it('turns on foreign key enforcement', () => {
     const db = migrated();
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+});
+
+describe('migration 002', () => {
+  it('creates the collections tables', () => {
+    const names = tableNames(migrated());
+    expect(names).toContain('extensions');
+    expect(names).toContain('collection_calls');
+    expect(names).toContain('dismissals');
+  });
+
+  it('reports schema version 2', () => {
+    expect(CURRENT_VERSION).toBe(2);
+    const db = migrated();
+    expect(db.pragma('user_version', { simple: true })).toBe(2);
+  });
+
+  it('allows only one extension per installment', () => {
+    const db = migrated();
+    db.prepare(
+      `INSERT INTO people (name, created_at) VALUES ('Ali','2026-08-01T10:00:00.000Z')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO motorcycles (company, model, engine_no, chassis_no,
+        cost_price, sale_price, acquired_on, created_at)
+       VALUES ('Honda','CD70','ENG-1','CHS-1',150000,185000,'2026-08-01','2026-08-01T10:00:00.000Z')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO sales (khata_number, type, motorcycle_id, customer_id,
+        sale_price, advance_amount, opening_baqaya, sale_date, created_at)
+       VALUES ('1042','installment',1,1,185000,40000,145000,'2026-08-05','2026-08-05T10:00:00.000Z')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO installments (sale_id, number, due_date, amount)
+       VALUES (1, 1, '2026-09-05', 8500)`,
+    ).run();
+
+    const insert = db.prepare(
+      `INSERT INTO extensions (installment_id, new_due_date, reason, granted_on)
+       VALUES (1, ?, 'customer travelling', '2026-09-04')`,
+    );
+    insert.run('2026-09-20');
+    expect(() => insert.run('2026-09-25')).toThrow(/UNIQUE constraint failed/);
+  });
+
+  it('leaves an existing version 1 database intact when upgrading', () => {
+    const db = openInMemoryDatabase();
+    // Simulate a database created before Phase 2 existed.
+    db.exec(migration001);
+    db.pragma('user_version = 1');
+    db.prepare(
+      `INSERT INTO people (name, created_at) VALUES ('Existing','2026-08-01T10:00:00.000Z')`,
+    ).run();
+
+    runMigrations(db);
+
+    expect(db.pragma('user_version', { simple: true })).toBe(2);
+    expect(
+      db.prepare('SELECT COUNT(*) AS n FROM people').get(),
+    ).toEqual({ n: 1 });
+    expect(tableNames(db)).toContain('extensions');
   });
 });
