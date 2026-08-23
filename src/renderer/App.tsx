@@ -6,20 +6,27 @@ import { Account } from './screens/Account';
 import { RecordPayment } from './screens/RecordPayment';
 import { Search } from './screens/Search';
 import { Settings } from './screens/Settings';
+import { Collections } from './screens/Collections';
 
 export type Screen =
   | 'stock'
   | 'newSale'
   | 'account'
   | 'recordPayment'
+  | 'collections'
+  | 'dailyActivity'
+  | 'completedSales'
   | 'search'
   | 'settings';
 
 const NAV: { screen: Screen; label: string }[] = [
   { screen: 'search', label: 'Search' },
+  { screen: 'collections', label: 'Collections' },
   { screen: 'stock', label: 'Stock' },
   { screen: 'newSale', label: 'New Sale' },
   { screen: 'recordPayment', label: 'Record Payment' },
+  { screen: 'dailyActivity', label: 'Daily Activity' },
+  { screen: 'completedSales', label: 'Completed Sales' },
   { screen: 'settings', label: 'Settings' },
 ];
 
@@ -52,6 +59,7 @@ export function App(): JSX.Element {
         {screen === 'stock' && <Stock />}
         {screen === 'newSale' && <NewSale onCreated={openAccount} />}
         {screen === 'recordPayment' && <RecordPayment onOpenAccount={openAccount} />}
+        {screen === 'collections' && <Collections onOpenAccount={openAccount} />}
         {screen === 'account' && saleId !== null && <Account saleId={saleId} />}
         {screen === 'account' && saleId === null && (
           <p className="empty">Pick a sale from Search to see its account.</p>
