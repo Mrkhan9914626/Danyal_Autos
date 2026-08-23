@@ -26,10 +26,16 @@ export function dismissAlert(
 export function activeDismissalBySaleId(db: Db, today: IsoDate): Record<number, IsoDate> {
   const rows = db
     .prepare(
-      `SELECT sale_id AS saleId, MAX(until) AS until
-       FROM dismissals WHERE until >= ? GROUP BY sale_id`,
+      `SELECT sale_id AS saleId, until
+       FROM dismissals d
+       WHERE until >= ?
+         AND id = (
+           SELECT id FROM dismissals d2
+           WHERE d2.sale_id = d.sale_id AND d2.until >= ?
+           ORDER BY id DESC LIMIT 1
+         )`,
     )
-    .all(today) as { saleId: number; until: string }[];
+    .all(today, today) as { saleId: number; until: string }[];
 
   const map: Record<number, IsoDate> = {};
   for (const row of rows) {

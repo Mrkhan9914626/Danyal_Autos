@@ -110,4 +110,11 @@ describe('dismissals', () => {
     const sale = db.prepare('SELECT opening_baqaya AS b FROM sales WHERE id = ?').get(saleId);
     expect(sale).toEqual({ b: 25000 });
   });
+
+  it('uses the most recently made dismissal even if it shortens the period', () => {
+    dismissAlert(db, { saleId, until: '2027-01-15', madeOn: '2026-11-20' });
+    dismissAlert(db, { saleId, until: '2026-12-01', madeOn: '2026-11-25' });
+
+    expect(activeDismissalBySaleId(db, '2026-11-26')).toEqual({ [saleId]: '2026-12-01' });
+  });
 });
