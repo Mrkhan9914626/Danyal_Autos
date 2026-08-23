@@ -57,6 +57,10 @@ export function registerIpcHandlers(context: IpcContext): void {
       } catch (err) {
         logger.error(`ipc ${channel} failed`, err);
         if (err instanceof ZodError) {
+          const custom = err.issues.find((issue) => issue.code === 'custom');
+          if (custom) {
+            throw new Error(custom.message);
+          }
           const fields = err.issues.map((issue) => issue.path.join('.') || 'input').join(', ');
           throw new Error(`Please check these fields and try again: ${fields}.`);
         }
