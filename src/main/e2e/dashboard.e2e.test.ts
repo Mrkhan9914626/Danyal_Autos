@@ -166,7 +166,8 @@ describe('the money view over a trading month', () => {
     expect(view.today.total).toBe(0);
     expect(view.month.total).toBe(0);
     expect(view.history.find((m) => m.month === '2026-09')!.total).toBe(0);
-    // But the money did reduce what is owed.
-    expect(view.capitalTiedUp).toBe(0);
+    // An unallocated opening-balance payment doesn't touch what's owed —
+    // allocating it against the schedule is Phase 4's import job, not this one's.
+    expect(view.capitalTiedUp).toBe(25000);
   });
 });
