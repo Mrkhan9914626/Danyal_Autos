@@ -17,7 +17,7 @@ function withDates(amounts: number[], firstDueDate: IsoDate): ScheduleRow[] {
   const dates = monthlyDueDates(firstDueDate, amounts.length);
   return amounts.map((amount, i) => ({
     number: i + 1,
-    dueDate: dates[i],
+    dueDate: dates[i]!,
     amount,
   }));
 }

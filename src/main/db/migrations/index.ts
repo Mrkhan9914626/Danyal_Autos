@@ -19,7 +19,7 @@ export function runMigrations(db: Db): number {
 
   db.transaction(() => {
     for (let version = current; version < CURRENT_VERSION; version += 1) {
-      db.exec(MIGRATIONS[version]);
+      db.exec(MIGRATIONS[version]!);
     }
     db.pragma(`user_version = ${CURRENT_VERSION}`);
   })();
