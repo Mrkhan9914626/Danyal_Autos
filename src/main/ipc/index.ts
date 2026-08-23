@@ -18,6 +18,14 @@ import { searchIndex } from '../repositories/searchIndex';
 import { getAllSettings, setSetting } from '../repositories/settings';
 import { storeCnicImage } from '../files/images';
 import { printReceipt } from '../printing/receipt';
+import {
+  listCollections,
+  grantInstallmentExtension,
+  logCollectionCall,
+  dismissCollectionAlert,
+  getCallHistory,
+} from '../services/collections';
+import { getDayActivity, listCompletedSales } from '../services/activity';
 
 export interface IpcContext {
   db: Db;
@@ -124,5 +132,31 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('print:receipt', schemas.printReceiptSchema, ({ paymentId }) =>
     printReceipt(db, paymentId),
+  );
+
+  handle('collections:list', schemas.listCollectionsSchema, ({ dueSoonDays }) =>
+    listCollections(db, today(), dueSoonDays),
+  );
+
+  handle('collections:grantExtension', schemas.grantExtensionSchema, (input) =>
+    grantInstallmentExtension(db, input, today()),
+  );
+
+  handle('collections:logCall', schemas.logCallSchema, (input) =>
+    logCollectionCall(db, input, today()),
+  );
+
+  handle('collections:dismiss', schemas.dismissSchema, (input) =>
+    dismissCollectionAlert(db, input, today()),
+  );
+
+  handle('collections:callHistory', schemas.saleIdSchema, ({ saleId }) =>
+    getCallHistory(db, saleId),
+  );
+
+  handle('activity:day', schemas.daySchema, ({ date }) => getDayActivity(db, date));
+
+  handle('sales:completed', schemas.listCollectionsSchema, () =>
+    listCompletedSales(db, today()),
   );
 }

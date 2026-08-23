@@ -5,6 +5,9 @@ import type { AccountView, RecordPaymentResult } from '../main/services/payments
 import type { CreateSaleInput, CreateSaleResult } from '../main/services/sales';
 import type { SharedDetails, StockUnit } from '../main/services/stock';
 import type { ChitStatus, PaymentMethod, StockStatus } from '../main/domain/types';
+import type { CollectionRow } from '../main/domain/collections';
+import type { CallOutcome, CallRow } from '../main/repositories/collectionCalls';
+import type { DayActivity, CompletedSale } from '../main/services/activity';
 
 export interface ShowroomApi {
   listStock(filter?: { stockStatus?: StockStatus; chitStatus?: ChitStatus }): Promise<MotorcycleRow[]>;
@@ -35,6 +38,16 @@ export interface ShowroomApi {
   setSetting(payload: { key: string; value: string }): Promise<void>;
 
   printReceipt(payload: { paymentId: number }): Promise<void>;
+
+  listCollections(payload?: { dueSoonDays?: number }): Promise<CollectionRow[]>;
+  grantExtension(payload: {
+    installmentId: number; newDueDate: string; reason?: string | null;
+  }): Promise<void>;
+  logCall(payload: { saleId: number; outcome: CallOutcome; notes?: string | null }): Promise<number>;
+  dismissAlert(payload: { saleId: number; until: string; reason?: string | null }): Promise<number>;
+  callHistory(payload: { saleId: number }): Promise<CallRow[]>;
+  dayActivity(payload: { date: string }): Promise<DayActivity>;
+  completedSales(): Promise<CompletedSale[]>;
 }
 
 declare global {

@@ -23,6 +23,15 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
     getSettings: vi.fn().mockResolvedValue({}),
     setSetting: vi.fn().mockResolvedValue(undefined),
     printReceipt: vi.fn().mockResolvedValue(undefined),
+    listCollections: vi.fn().mockResolvedValue([]),
+    grantExtension: vi.fn().mockResolvedValue(undefined),
+    logCall: vi.fn().mockResolvedValue(1),
+    dismissAlert: vi.fn().mockResolvedValue(1),
+    callHistory: vi.fn().mockResolvedValue([]),
+    dayActivity: vi.fn().mockResolvedValue({
+      date: '2026-09-05', payments: [], total: 0, advanceTotal: 0, installmentTotal: 0,
+    }),
+    completedSales: vi.fn().mockResolvedValue([]),
     ...overrides,
   };
 

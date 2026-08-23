@@ -26,6 +26,14 @@ const api = {
   setSetting: (payload: unknown) => ipcRenderer.invoke('settings:set', payload),
 
   printReceipt: (payload: unknown) => ipcRenderer.invoke('print:receipt', payload),
+
+  listCollections: (payload: unknown) => ipcRenderer.invoke('collections:list', payload ?? {}),
+  grantExtension: (payload: unknown) => ipcRenderer.invoke('collections:grantExtension', payload),
+  logCall: (payload: unknown) => ipcRenderer.invoke('collections:logCall', payload),
+  dismissAlert: (payload: unknown) => ipcRenderer.invoke('collections:dismiss', payload),
+  callHistory: (payload: unknown) => ipcRenderer.invoke('collections:callHistory', payload),
+  dayActivity: (payload: unknown) => ipcRenderer.invoke('activity:day', payload),
+  completedSales: () => ipcRenderer.invoke('sales:completed', {}),
 };
 
 contextBridge.exposeInMainWorld('showroom', api);

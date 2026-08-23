@@ -109,3 +109,35 @@ export const setSettingSchema = z
 export const printReceiptSchema = z.object({ paymentId: z.number().int().positive() });
 
 export const noPayloadSchema = z.object({});
+
+export const callOutcomeSchema = z.enum([
+  'promised',
+  'no_answer',
+  'refused',
+  'paid',
+  'other',
+]);
+
+export const listCollectionsSchema = z.object({
+  dueSoonDays: z.number().int().positive().optional(),
+});
+
+export const grantExtensionSchema = z.object({
+  installmentId: z.number().int().positive(),
+  newDueDate: isoDate,
+  reason: z.string().nullish(),
+});
+
+export const logCallSchema = z.object({
+  saleId: z.number().int().positive(),
+  outcome: callOutcomeSchema,
+  notes: z.string().nullish(),
+});
+
+export const dismissSchema = z.object({
+  saleId: z.number().int().positive(),
+  until: isoDate,
+  reason: z.string().nullish(),
+});
+
+export const daySchema = z.object({ date: isoDate });

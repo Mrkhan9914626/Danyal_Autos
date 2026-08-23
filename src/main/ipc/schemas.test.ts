@@ -5,6 +5,10 @@ import {
   createSaleSchema,
   recordPaymentSchema,
   searchSchema,
+  grantExtensionSchema,
+  logCallSchema,
+  dismissSchema,
+  daySchema,
 } from './schemas';
 
 describe('addBatchSchema', () => {
@@ -121,5 +125,53 @@ describe('searchSchema', () => {
 
   it('rejects a missing query', () => {
     expect(() => searchSchema.parse({})).toThrow();
+  });
+});
+
+describe('grantExtensionSchema', () => {
+  const valid = { installmentId: 1, newDueDate: '2026-12-20', reason: 'crop money' };
+
+  it('accepts a valid extension', () => {
+    expect(grantExtensionSchema.parse(valid).newDueDate).toBe('2026-12-20');
+  });
+
+  it('accepts an extension with no reason', () => {
+    expect(grantExtensionSchema.parse({ installmentId: 1, newDueDate: '2026-12-20' })).toBeTruthy();
+  });
+
+  it('rejects a malformed date', () => {
+    expect(() => grantExtensionSchema.parse({ ...valid, newDueDate: '20/12/2026' })).toThrow();
+  });
+});
+
+describe('logCallSchema', () => {
+  it('accepts each allowed outcome', () => {
+    for (const outcome of ['promised', 'no_answer', 'refused', 'paid', 'other']) {
+      expect(logCallSchema.parse({ saleId: 1, outcome }).outcome).toBe(outcome);
+    }
+  });
+
+  it('rejects an outcome outside the set', () => {
+    expect(() => logCallSchema.parse({ saleId: 1, outcome: 'shouted' })).toThrow();
+  });
+});
+
+describe('dismissSchema', () => {
+  it('accepts a dismissal with an end date', () => {
+    expect(dismissSchema.parse({ saleId: 1, until: '2026-12-31' }).until).toBe('2026-12-31');
+  });
+
+  it('requires an end date', () => {
+    expect(() => dismissSchema.parse({ saleId: 1 })).toThrow();
+  });
+});
+
+describe('daySchema', () => {
+  it('accepts an ISO date', () => {
+    expect(daySchema.parse({ date: '2026-09-05' }).date).toBe('2026-09-05');
+  });
+
+  it('rejects a non-ISO date', () => {
+    expect(() => daySchema.parse({ date: '05-09-2026' })).toThrow();
   });
 });
