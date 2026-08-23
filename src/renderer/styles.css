@@ -67,3 +67,11 @@ button.primary:disabled { opacity: 0.5; cursor: default; }
 .error { color: var(--overdue); font-size: 13px; margin-top: 8px; }
 .row { display: flex; gap: 14px; }
 .row > * { flex: 1; }
+.imagedrop {
+  border: 2px dashed var(--line); border-radius: 8px; padding: 14px;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+  background: var(--bg);
+}
+.imagedrop-active { border-color: var(--accent); background: #eaf1fb; }
+.imagedrop-preview { max-height: 150px; border-radius: 4px; }
+h3 { margin: 0 0 12px; font-size: 15px; color: var(--muted); }

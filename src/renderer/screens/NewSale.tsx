@@ -1,0 +1,210 @@
+import { useEffect, useState } from 'react';
+import type { JSX } from 'react';
+import { api } from '../ipc';
+import { Field } from '../components/Field';
+import { ImageDrop } from '../components/ImageDrop';
+import type { MotorcycleRow } from '../../main/repositories/motorcycles';
+import type { PaymentMethod, SaleType } from '../../main/domain/types';
+
+export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }): JSX.Element {
+  const [bikes, setBikes] = useState<MotorcycleRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [customerName, setCustomerName] = useState('');
+  const [customerCnic, setCustomerCnic] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerImage, setCustomerImage] = useState<Uint8Array | null>(null);
+
+  const [guarantorName, setGuarantorName] = useState('');
+  const [guarantorCnic, setGuarantorCnic] = useState('');
+  const [guarantorImage, setGuarantorImage] = useState<Uint8Array | null>(null);
+
+  const [type, setType] = useState<SaleType>('installment');
+  const [motorcycleId, setMotorcycleId] = useState('');
+  const [khataNumber, setKhataNumber] = useState('');
+  const [saleDate, setSaleDate] = useState('');
+  const [salePrice, setSalePrice] = useState('');
+  const [advance, setAdvance] = useState('');
+  const [baqayaOverride, setBaqayaOverride] = useState<string | null>(null);
+  const [firstDueDate, setFirstDueDate] = useState('');
+  const [dueDay, setDueDay] = useState('');
+  const [installmentAmount, setInstallmentAmount] = useState('');
+  const [installmentCount, setInstallmentCount] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+
+  useEffect(() => {
+    void api.listStock({ stockStatus: 'available' }).then(setBikes);
+  }, []);
+
+  const computedBaqaya = Math.max(0, (Number(salePrice) || 0) - (Number(advance) || 0));
+  const baqaya = baqayaOverride ?? String(computedBaqaya);
+  const needsSchedule = type !== 'cash';
+
+  async function createSale(): Promise<void> {
+    setError(null);
+    setSaving(true);
+
+    try {
+      const customerId = await api.createPerson({
+        name: customerName.trim(),
+        cnic: customerCnic.trim() || null,
+        phone: customerPhone.trim() || null,
+      });
+      if (customerImage) {
+        await api.attachCnicImage({ personId: customerId, bytes: customerImage });
+      }
+
+      let guarantorId: number | null = null;
+      if (guarantorName.trim()) {
+        guarantorId = await api.createPerson({
+          name: guarantorName.trim(),
+          cnic: guarantorCnic.trim() || null,
+        });
+        if (guarantorImage) {
+          await api.attachCnicImage({ personId: guarantorId, bytes: guarantorImage });
+        }
+      }
+
+      const price = Number(salePrice);
+
+      const result = await api.createSale({
+        khataNumber: khataNumber.trim(),
+        type,
+        motorcycleId: Number(motorcycleId),
+        customerId,
+        guarantorId,
+        salePrice: price,
+        // A cash sale is settled in full on the day it is made.
+        advanceAmount: type === 'cash' ? price : Number(advance) || 0,
+        saleDate,
+        method,
+        ...(needsSchedule
+          ? {
+              openingBaqaya: Number(baqaya),
+              firstDueDate,
+              dueDay: Number(dueDay),
+              ...(installmentAmount
+                ? { installmentAmount: Number(installmentAmount) }
+                : { installmentCount: Number(installmentCount) }),
+            }
+          : {}),
+      });
+
+      onCreated(result.saleId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <h2>New Sale</h2>
+
+      <div className="panel">
+        <h3>Customer</h3>
+        <div className="row">
+          <Field label="Customer Name">
+            <input aria-label="Customer Name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+          </Field>
+          <Field label="Customer CNIC">
+            <input aria-label="Customer CNIC" value={customerCnic} onChange={(e) => setCustomerCnic(e.target.value)} />
+          </Field>
+          <Field label="Customer Phone">
+            <input aria-label="Customer Phone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
+          </Field>
+        </div>
+        <ImageDrop personLabel="Customer" onBytes={setCustomerImage} />
+      </div>
+
+      <div className="panel">
+        <h3>Guarantor</h3>
+        <div className="row">
+          <Field label="Guarantor Name" hint="Leave blank if there is no guarantor.">
+            <input aria-label="Guarantor Name" value={guarantorName} onChange={(e) => setGuarantorName(e.target.value)} />
+          </Field>
+          <Field label="Guarantor CNIC">
+            <input aria-label="Guarantor CNIC" value={guarantorCnic} onChange={(e) => setGuarantorCnic(e.target.value)} />
+          </Field>
+        </div>
+        {guarantorName.trim() && <ImageDrop personLabel="Guarantor" onBytes={setGuarantorImage} />}
+      </div>
+
+      <div className="panel">
+        <h3>Sale</h3>
+        <div className="row">
+          <Field label="Sale Type">
+            <select aria-label="Sale Type" value={type} onChange={(e) => setType(e.target.value as SaleType)}>
+              <option value="cash">Cash</option>
+              <option value="installment">Installment</option>
+              <option value="muddat">Muddat Plan</option>
+            </select>
+          </Field>
+          <Field label="Motorcycle">
+            <select aria-label="Motorcycle" value={motorcycleId} onChange={(e) => setMotorcycleId(e.target.value)}>
+              <option value="">Choose…</option>
+              {bikes.map((bike) => (
+                <option key={bike.id} value={bike.id}>
+                  {bike.company} {bike.model} — {bike.engineNo}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Khata Number">
+            <input aria-label="Khata Number" value={khataNumber} onChange={(e) => setKhataNumber(e.target.value)} />
+          </Field>
+          <Field label="Sale Date">
+            <input aria-label="Sale Date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} placeholder="2026-08-05" />
+          </Field>
+        </div>
+
+        <div className="row">
+          <Field label="Sale Price">
+            <input aria-label="Sale Price" value={salePrice} onChange={(e) => setSalePrice(e.target.value)} />
+          </Field>
+          {needsSchedule && (
+            <>
+              <Field label="Advance">
+                <input aria-label="Advance" value={advance} onChange={(e) => setAdvance(e.target.value)} />
+              </Field>
+              <Field label="Baqaya Raqam" hint="Computed, but you can type over it.">
+                <input aria-label="Baqaya Raqam" value={baqaya} onChange={(e) => setBaqayaOverride(e.target.value)} />
+              </Field>
+            </>
+          )}
+          <Field label="Payment Method">
+            <select aria-label="Payment Method" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
+              <option value="cash">Cash</option>
+              <option value="bank">Bank</option>
+              <option value="other">Other</option>
+            </select>
+          </Field>
+        </div>
+
+        {needsSchedule && (
+          <div className="row">
+            <Field label="First Due Date">
+              <input aria-label="First Due Date" value={firstDueDate} onChange={(e) => setFirstDueDate(e.target.value)} placeholder="2026-09-05" />
+            </Field>
+            <Field label="Due Day">
+              <input aria-label="Due Day" value={dueDay} onChange={(e) => setDueDay(e.target.value)} placeholder="5" />
+            </Field>
+            <Field label="Installment Amount" hint="Or give a count instead.">
+              <input aria-label="Installment Amount" value={installmentAmount} onChange={(e) => setInstallmentAmount(e.target.value)} />
+            </Field>
+            <Field label="Number of Installments">
+              <input aria-label="Number of Installments" value={installmentCount} onChange={(e) => setInstallmentCount(e.target.value)} />
+            </Field>
+          </div>
+        )}
+
+        <button className="primary" disabled={saving} onClick={() => void createSale()}>
+          Create Sale
+        </button>
+        {error && <p className="error">{error}</p>}
+      </div>
+    </>
+  );
+}
