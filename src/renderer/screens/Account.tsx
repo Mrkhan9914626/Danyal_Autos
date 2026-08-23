@@ -1,0 +1,220 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { JSX } from 'react';
+import { api } from '../ipc';
+import { Money } from '../components/Money';
+import { StatusPill } from '../components/StatusPill';
+import type { AccountView } from '../../main/services/payments';
+import type { PersonRow } from '../../main/repositories/people';
+
+const KIND_LABELS: Record<string, string> = {
+  advance: 'Advance',
+  installment: 'Installment',
+  opening_balance: 'Opening Balance',
+};
+
+function Person({ role, person }: { role: string; person: PersonRow | null }): JSX.Element {
+  if (!person) {
+    return (
+      <div>
+        <div className="field-label">{role}</div>
+        <div className="empty">None</div>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <div className="field-label">{role}</div>
+      <div><strong>{person.name}</strong></div>
+      {person.cnic && <div className="field-hint">{person.cnic}</div>}
+      {person.phone && <div className="field-hint">{person.phone}</div>}
+      {!person.cnicFrontPath && <div className="field-hint">No CNIC image</div>}
+    </div>
+  );
+}
+
+export function Account({ saleId }: { saleId: number }): JSX.Element {
+  const [view, setView] = useState<AccountView | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draftDate, setDraftDate] = useState('');
+  const [draftAmount, setDraftAmount] = useState('');
+
+  const reload = useCallback(async () => {
+    setView(await api.getAccount({ saleId }));
+  }, [saleId]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  if (!view) return <p className="empty">Loading…</p>;
+
+  const isMuddat = view.sale.type === 'muddat';
+  const scheduleMismatch = isMuddat && view.scheduleTotal !== view.sale.openingBaqaya;
+
+  async function saveRow(installmentId: number): Promise<void> {
+    await api.editInstallment({
+      installmentId,
+      dueDate: draftDate,
+      amount: Number(draftAmount),
+    });
+    setEditing(null);
+    await reload();
+  }
+
+  return (
+    <>
+      <h2>Khata {view.sale.khataNumber}</h2>
+
+      <div className="panel">
+        <div className="row">
+          <Person role="Customer" person={view.customer} />
+          <Person role="Guarantor" person={view.guarantor} />
+          <div>
+            <div className="field-label">Motorcycle</div>
+            <div><strong>{view.motorcycle.company} {view.motorcycle.model}</strong></div>
+            <div className="field-hint">{view.motorcycle.engineNo}</div>
+            <div className="field-hint">{view.motorcycle.chassisNo}</div>
+            <div className="field-hint">
+              Chit {view.motorcycle.chitStatus === 'received' ? 'received' : 'pending'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="row">
+          <div>
+            <div className="field-label">Sale Price</div>
+            <Money amount={view.sale.salePrice} />
+          </div>
+          <div>
+            <div className="field-label">Advance</div>
+            <Money amount={view.sale.advanceAmount} />
+          </div>
+          <div>
+            <div className="field-label">Baqaya Raqam</div>
+            <strong><Money amount={view.outstanding} /></strong>
+          </div>
+          <div>
+            <div className="field-label">Status</div>
+            {view.isComplete ? (
+              <strong>Settled</strong>
+            ) : view.isDefaulter ? (
+              <strong className="error">Defaulter — {view.missedCount} missed</strong>
+            ) : (
+              <span>{view.missedCount} missed</span>
+            )}
+          </div>
+        </div>
+
+        {view.unappliedCredit > 0 && (
+          <p className="field-hint">
+            Credit in hand: <Money amount={view.unappliedCredit} />
+          </p>
+        )}
+        {scheduleMismatch && (
+          <p className="error">
+            Schedule total (Rs {view.scheduleTotal.toLocaleString('en-PK')}) differs from
+            Baqaya Raqam (Rs {view.sale.openingBaqaya.toLocaleString('en-PK')}).
+          </p>
+        )}
+      </div>
+
+      {view.installments.length > 0 && (
+        <div className="panel">
+          <h3>Payment Schedule</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>Due Date</th>
+                <th className="num">Amount</th><th className="num">Paid</th>
+                <th className="num">Shortfall</th><th>Status</th>
+                {isMuddat && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {view.installments.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.number}</td>
+                  <td>
+                    {editing === row.id ? (
+                      <input
+                        aria-label={`Due date for installment ${row.number}`}
+                        value={draftDate}
+                        onChange={(e) => setDraftDate(e.target.value)}
+                      />
+                    ) : (
+                      <>
+                        {row.effectiveDueDate}
+                        {row.isExtended && <span className="field-hint"> (extended)</span>}
+                      </>
+                    )}
+                  </td>
+                  <td className="num">
+                    {editing === row.id ? (
+                      <input
+                        aria-label={`Amount for installment ${row.number}`}
+                        value={draftAmount}
+                        onChange={(e) => setDraftAmount(e.target.value)}
+                      />
+                    ) : (
+                      <Money amount={row.amount} />
+                    )}
+                  </td>
+                  <td className="num"><Money amount={row.allocated} /></td>
+                  <td className="num">
+                    {row.shortfall > 0 ? <Money amount={row.shortfall} /> : '—'}
+                  </td>
+                  <td><StatusPill status={row.status} /></td>
+                  {isMuddat && (
+                    <td>
+                      {editing === row.id ? (
+                        <button onClick={() => void saveRow(row.id)}>Save</button>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setEditing(row.id);
+                            setDraftDate(row.dueDate);
+                            setDraftAmount(String(row.amount));
+                          }}
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="panel">
+        <h3>Payment History</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Receipt No</th><th>Date</th><th>Type</th>
+              <th>Method</th><th className="num">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.payments.map((payment) => (
+              <tr key={payment.id}>
+                <td>{payment.receiptNo}</td>
+                <td>{payment.paidAt.slice(0, 10)}</td>
+                <td>{KIND_LABELS[payment.kind]}</td>
+                <td>{payment.method}</td>
+                <td className="num"><Money amount={payment.amount} /></td>
+              </tr>
+            ))}
+            {view.payments.length === 0 && (
+              <tr><td colSpan={5} className="empty">No payments recorded yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

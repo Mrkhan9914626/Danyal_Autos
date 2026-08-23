@@ -1,0 +1,200 @@
+/**
+ * @vitest-environment jsdom
+ */
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { installMockApi } from '../testing/mockApi';
+
+// Initialize window.showroom before importing Account to ensure api gets the mocked value
+installMockApi();
+
+import { Account } from './Account';
+
+function accountView(overrides: Record<string, unknown> = {}) {
+  return {
+    sale: {
+      id: 1, khataNumber: '1042', type: 'installment', motorcycleId: 7, customerId: 11,
+      guarantorId: 12, salePrice: 185000, advanceAmount: 40000, openingBaqaya: 145000,
+      saleDate: '2026-08-05', dueDay: 5, notes: null, createdAt: '2026-08-05T10:00:00.000Z',
+    },
+    motorcycle: {
+      id: 7, company: 'Honda', model: 'CD70', colour: 'Red',
+      engineNo: 'ENG-1', chassisNo: 'CHS-1', costPrice: 150000, salePrice: 185000,
+      stockStatus: 'sold', chitStatus: 'pending',
+      acquiredOn: '2026-08-01', createdAt: '2026-08-01T10:00:00.000Z',
+    },
+    customer: {
+      id: 11, name: 'Ali Raza', phone: '0300-1234567', address: null,
+      cnic: '61101-1234567-1', cnicFrontPath: 'images/person-11.jpg',
+      notes: null, createdAt: '2026-08-05T10:00:00.000Z',
+    },
+    guarantor: {
+      id: 12, name: 'Guarantor Sahib', phone: null, address: null,
+      cnic: null, cnicFrontPath: null, notes: null, createdAt: '2026-08-05T10:00:00.000Z',
+    },
+    payments: [
+      {
+        id: 1, saleId: 1, receiptNo: 'R-0001', amount: 40000,
+        paidAt: '2026-08-05T10:00:00.000Z', kind: 'advance', method: 'cash', notes: null,
+      },
+      {
+        id: 2, saleId: 1, receiptNo: 'R-0002', amount: 3000,
+        paidAt: '2026-09-12T10:00:00.000Z', kind: 'installment', method: 'cash', notes: null,
+      },
+    ],
+    installments: [
+      {
+        id: 101, number: 1, dueDate: '2026-09-05', effectiveDueDate: '2026-09-05',
+        amount: 8500, allocated: 3000, shortfall: 5500, status: 'overdue', isExtended: false,
+      },
+      {
+        id: 102, number: 2, dueDate: '2026-10-05', effectiveDueDate: '2026-10-05',
+        amount: 8500, allocated: 0, shortfall: 8500, status: 'due', isExtended: false,
+      },
+    ],
+    scheduleTotal: 17000,
+    totalAllocated: 3000,
+    outstanding: 14000,
+    unappliedCredit: 0,
+    missedCount: 1,
+    isDefaulter: false,
+    isComplete: false,
+    nextDue: null,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('Account screen', () => {
+  it('shows the khata number and customer', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Khata 1042')).toBeInTheDocument();
+    expect(screen.getByText('Ali Raza')).toBeInTheDocument();
+  });
+
+  it('shows the motorcycle and its guarantor', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/Honda CD70/)).toBeInTheDocument();
+    expect(screen.getByText('ENG-1')).toBeInTheDocument();
+    expect(screen.getByText('Guarantor Sahib')).toBeInTheDocument();
+  });
+
+  it('labels the outstanding balance Baqaya Raqam', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Baqaya Raqam')).toBeInTheDocument();
+    expect(screen.getByText('Rs 14,000')).toBeInTheDocument();
+  });
+
+  it('shows each installment with its derived status', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Overdue')).toBeInTheDocument();
+    expect(screen.getByText('Due')).toBeInTheDocument();
+  });
+
+  it('shows the shortfall on a partly paid installment', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Rs 5,500')).toBeInTheDocument();
+  });
+
+  it('lists the payment ledger including the advance', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('R-0001')).toBeInTheDocument();
+    expect(screen.getByText('R-0002')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Advance' })).toBeInTheDocument();
+  });
+
+  it('flags a defaulter account', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView({ isDefaulter: true, missedCount: 2 })),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/Defaulter/)).toBeInTheDocument();
+    expect(screen.getByText(/2 missed/)).toBeInTheDocument();
+  });
+
+  it('shows a completed account as settled', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(
+        accountView({ isComplete: true, outstanding: 0, missedCount: 0 }),
+      ),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Settled')).toBeInTheDocument();
+  });
+
+  it('shows unapplied credit when the customer has paid ahead', async () => {
+    installMockApi({
+      getAccount: vi.fn().mockResolvedValue(accountView({ unappliedCredit: 7500 })),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/Credit in hand/)).toBeInTheDocument();
+    expect(screen.getByText('Rs 7,500')).toBeInTheDocument();
+  });
+
+  it('offers no schedule editing on an installment sale', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('edits one row of a Muddat schedule', async () => {
+    const view = accountView();
+    view.sale.type = 'muddat';
+    const editInstallment = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(view), editInstallment });
+    render(<Account saleId={1} />);
+    await screen.findByText('Khata 1042');
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const amount = screen.getByLabelText('Amount for installment 1');
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '15000');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(editInstallment).toHaveBeenCalledWith({
+        installmentId: 101, dueDate: '2026-09-05', amount: 15000,
+      });
+    });
+  });
+
+  it('warns when a Muddat schedule no longer sums to the baqaya', async () => {
+    const view = accountView({ scheduleTotal: 20000 });
+    view.sale.type = 'muddat';
+    view.sale.openingBaqaya = 17000;
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(view) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText(/Schedule total .* differs from Baqaya Raqam/)).toBeInTheDocument();
+  });
+
+  it('shows a placeholder when a CNIC image is missing', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('No CNIC image')).toBeInTheDocument();
+  });
+});
