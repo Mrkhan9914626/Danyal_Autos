@@ -9,12 +9,23 @@ import type { DashboardView } from '../../main/services/dashboard';
 export function Dashboard(): JSX.Element {
   const [view, setView] = useState<DashboardView | null>(null);
   const [historyMonths, setHistoryMonths] = useState(12);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void api.getDashboard({ historyMonths }).then(setView);
+    async function load(): Promise<void> {
+      try {
+        setView(await api.getDashboard({ historyMonths }));
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    }
+    void load();
   }, [historyMonths]);
 
-  if (!view) return <p className="empty">Loading…</p>;
+  if (!view) {
+    return <p className={error ? 'error' : 'empty'}>{error ?? 'Loading…'}</p>;
+  }
 
   const dayMax = Math.max(...view.dailyBreakdown.map((d) => d.total), 0);
   const monthMax = Math.max(...view.history.map((m) => m.total), 0);

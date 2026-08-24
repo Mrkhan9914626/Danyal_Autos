@@ -74,7 +74,7 @@ describe('computeDashboard', () => {
   });
 
   it('leaves out payments from other months', () => {
-    expect(computeDashboard(sales, payments, TODAY).month.total).not.toContain(40000);
+    expect(computeDashboard(sales, payments, TODAY).month.total).toBe(82000);
     expect(computeDashboard(sales, payments, '2026-08-31').month.total).toBe(40000);
   });
 

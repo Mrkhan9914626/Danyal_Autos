@@ -9,7 +9,6 @@ import {
   type PaymentInput,
 } from '../domain/dashboard';
 import { listSales } from '../repositories/sales';
-import { findMotorcycleById } from '../repositories/motorcycles';
 import { listAllPayments } from '../repositories/payments';
 import { getAccount } from './payments';
 
@@ -32,11 +31,9 @@ export function getDashboard(db: Db, today: IsoDate, historyMonths = 12): Dashbo
     const account = getAccount(db, sale.id, today);
     if (account.isComplete) continue;
 
-    const motorcycle = findMotorcycleById(db, sale.motorcycleId);
-
     activeSales.push({
       salePrice: sale.salePrice,
-      costPrice: motorcycle?.costPrice ?? 0,
+      costPrice: account.motorcycle.costPrice,
       outstanding: account.outstanding,
     });
   }
