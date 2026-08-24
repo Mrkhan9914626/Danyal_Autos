@@ -38,6 +38,18 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
     completedSales: vi.fn().mockResolvedValue([]),
     printContract: vi.fn().mockResolvedValue(undefined),
     getDashboard: vi.fn().mockResolvedValue(null),
+    runBackup: vi.fn().mockResolvedValue({
+      file: 'C:/Drive/db/showroom-2026-08-22T18-40-12.zip',
+      name: 'showroom-2026-08-22T18-40-12.zip',
+      takenAt: '2026-08-22T18:40:12.000Z',
+      bytes: 3_100_000,
+      imagesCopied: 0,
+    }),
+    backupStatus: vi.fn().mockResolvedValue({
+      folder: '', lastBackupAt: null, daysSinceLastBackup: null,
+      isStale: true, retention: 60, snapshots: [],
+    }),
+    restoreBackup: vi.fn().mockResolvedValue({ restoredFrom: '' }),
     ...overrides,
   };
 

@@ -10,6 +10,8 @@ import type { CallOutcome, CallRow } from '../main/repositories/collectionCalls'
 import type { DayActivity, CompletedSale } from '../main/services/activity';
 import type { CustomerHistory } from '../main/services/customerHistory';
 import type { DashboardView } from '../main/services/dashboard';
+import type { BackupStatus } from '../main/services/backup';
+import type { SnapshotResult } from '../main/backup/snapshot';
 
 export interface ShowroomApi {
   listStock(filter?: { stockStatus?: StockStatus; chitStatus?: ChitStatus }): Promise<MotorcycleRow[]>;
@@ -54,6 +56,10 @@ export interface ShowroomApi {
 
   printContract(payload: { saleId: number }): Promise<void>;
   getDashboard(payload?: { historyMonths?: number }): Promise<DashboardView>;
+
+  runBackup(): Promise<SnapshotResult>;
+  backupStatus(): Promise<BackupStatus>;
+  restoreBackup(payload: { snapshotFile: string }): Promise<{ restoredFrom: string }>;
 }
 
 declare global {

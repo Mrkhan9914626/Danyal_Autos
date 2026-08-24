@@ -97,6 +97,8 @@ export const settingKeySchema = z.enum([
   'showroom_phone',
   'receipt_prefix',
   'defaulter_threshold',
+  'backup_folder',
+  'backup_retention',
 ]);
 
 export const setSettingSchema = z
@@ -146,3 +148,5 @@ export const printContractSchema = z.object({ saleId: z.number().int().positive(
 export const dashboardSchema = z.object({
   historyMonths: z.number().int().positive().max(60).optional(),
 });
+
+export const restoreSchema = z.object({ snapshotFile: z.string().min(1) });

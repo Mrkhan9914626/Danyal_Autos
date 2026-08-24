@@ -38,6 +38,10 @@ const api = {
 
   printContract: (payload: unknown) => ipcRenderer.invoke('print:contract', payload),
   getDashboard: (payload: unknown) => ipcRenderer.invoke('dashboard:get', payload ?? {}),
+
+  runBackup: () => ipcRenderer.invoke('backup:run', {}),
+  backupStatus: () => ipcRenderer.invoke('backup:status', {}),
+  restoreBackup: (payload: unknown) => ipcRenderer.invoke('backup:restore', payload),
 };
 
 contextBridge.exposeInMainWorld('showroom', api);

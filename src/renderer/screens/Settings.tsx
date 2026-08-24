@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { api } from '../ipc';
 import { Field } from '../components/Field';
+import type { BackupStatus } from '../../main/services/backup';
 
 const EDITABLE = [
   { key: 'showroom_name', label: 'Showroom Name' },
@@ -9,16 +10,25 @@ const EDITABLE = [
   { key: 'showroom_phone', label: 'Showroom Phone' },
   { key: 'receipt_prefix', label: 'Receipt Prefix' },
   { key: 'defaulter_threshold', label: 'Defaulter Threshold' },
+  { key: 'backup_folder', label: 'Backup Folder' },
+  { key: 'backup_retention', label: 'Backups To Keep' },
 ] as const;
 
 export function Settings(): JSX.Element {
   const [values, setValues] = useState<Record<string, string> | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [backup, setBackup] = useState<BackupStatus | null>(null);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
 
   useEffect(() => {
     api.getSettings().then(setValues).catch((err) => {
       setError(err instanceof Error ? err.message : String(err));
+    });
+    api.backupStatus().then(setBackup).catch((err) => {
+      setBackupError(err instanceof Error ? err.message : String(err));
     });
   }, []);
 
@@ -37,6 +47,21 @@ export function Settings(): JSX.Element {
       setSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function backUpNow(): Promise<void> {
+    setBackupError(null);
+    setBackupMessage(null);
+    try {
+      const result = await api.runBackup();
+      setBackupMessage(
+        `Wrote ${result.name} (${Math.round(result.bytes / 1024)} KB)` +
+          (result.imagesCopied > 0 ? ` and ${result.imagesCopied} new images.` : '.'),
+      );
+      setBackup(await api.backupStatus());
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -73,6 +98,72 @@ export function Settings(): JSX.Element {
         <button className="primary" onClick={() => void save()}>Save Settings</button>
         {saved && <p className="field-hint">Saved.</p>}
         {error && <p className="error">{error}</p>}
+      </div>
+
+      <div className="panel">
+        <h3>Backup</h3>
+
+        {backup?.lastBackupAt ? (
+          <p className={backup.isStale ? 'error' : 'field-hint'}>
+            Last backup {backup.lastBackupAt.slice(0, 10)}
+            {backup.daysSinceLastBackup !== null &&
+              backup.daysSinceLastBackup > 0 &&
+              ` — ${backup.daysSinceLastBackup} days ago`}
+          </p>
+        ) : (
+          <p className="error">
+            No backup has been taken yet. Do not enter real showroom records until one has.
+          </p>
+        )}
+
+        <p className="field-hint">
+          Point the backup folder at your Google Drive for Desktop folder. This app writes the
+          file; Google uploads it. The app can confirm it wrote the backup, but not that Google
+          uploaded it.
+        </p>
+
+        <button className="primary" onClick={() => void backUpNow()}>Back Up Now</button>
+        {backupMessage && <p className="field-hint">{backupMessage}</p>}
+        {backupError && <p className="error">{backupError}</p>}
+      </div>
+
+      <div className="panel">
+        <h3>Restore</h3>
+        <table>
+          <thead>
+            <tr><th>Backup</th><th className="num">Size</th><th /></tr>
+          </thead>
+          <tbody>
+            {(backup?.snapshots ?? []).map((snapshot) => (
+              <tr key={snapshot.file}>
+                <td>{snapshot.name}</td>
+                <td className="num">{Math.round(snapshot.bytes / 1024)} KB</td>
+                <td>
+                  <button onClick={() => setConfirmRestore(snapshot.file)}>Restore</button>
+                </td>
+              </tr>
+            ))}
+            {(backup?.snapshots ?? []).length === 0 && (
+              <tr><td colSpan={3} className="empty">No backups available.</td></tr>
+            )}
+          </tbody>
+        </table>
+
+        {confirmRestore && (
+          <>
+            <p className="error">
+              This will replace all current data with the contents of that backup and restart the
+              app. The data being replaced is saved to a new backup first, so this can be undone.
+            </p>
+            <button
+              className="primary"
+              onClick={() => void api.restoreBackup({ snapshotFile: confirmRestore })}
+            >
+              Yes, Restore and Restart
+            </button>
+            <button onClick={() => setConfirmRestore(null)}>Cancel</button>
+          </>
+        )}
       </div>
     </>
   );

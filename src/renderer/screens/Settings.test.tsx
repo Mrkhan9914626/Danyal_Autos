@@ -15,6 +15,8 @@ const settings = {
   receipt_prefix: 'R-',
   receipt_counter: '42',
   defaulter_threshold: '2',
+  backup_folder: 'C:\\Users\\Showroom\\My Drive\\ShowroomBackup',
+  backup_retention: '60',
 };
 
 beforeEach(() => {
@@ -94,5 +96,139 @@ describe('Settings screen', () => {
       await screen.findByText('Defaulter threshold must be a whole number of at least 1.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
+});
+
+const backedUp = {
+  folder: 'C:\\Users\\Showroom\\My Drive\\ShowroomBackup',
+  lastBackupAt: '2026-08-22T18:40:12.000Z',
+  daysSinceLastBackup: 0,
+  isStale: false,
+  retention: 60,
+  snapshots: [
+    {
+      file: 'C:\\Drive\\db\\showroom-2026-08-22T18-40-12.zip',
+      name: 'showroom-2026-08-22T18-40-12.zip',
+      takenAt: '2026-08-22T18:40:12.000Z',
+      bytes: 3_100_000,
+    },
+  ],
+};
+
+describe('Settings backup panel', () => {
+  it('shows the configured backup folder', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      backupStatus: vi.fn().mockResolvedValue(backedUp),
+    });
+    render(<Settings />);
+
+    expect(await screen.findByLabelText('Backup Folder')).toHaveValue(backedUp.folder);
+  });
+
+  it('shows when the last backup ran', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      backupStatus: vi.fn().mockResolvedValue(backedUp),
+    });
+    render(<Settings />);
+
+    expect(await screen.findByText(/Last backup/)).toBeInTheDocument();
+  });
+
+  it('warns when no backup has ever run', async () => {
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings) });
+    render(<Settings />);
+
+    expect(await screen.findByText(/No backup has been taken/)).toBeInTheDocument();
+  });
+
+  it('warns when the last backup is stale', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      backupStatus: vi.fn().mockResolvedValue({
+        ...backedUp, daysSinceLastBackup: 12, isStale: true,
+      }),
+    });
+    render(<Settings />);
+
+    expect(await screen.findByText(/12 days ago/)).toBeInTheDocument();
+  });
+
+  it('runs a backup on demand and reports what it wrote', async () => {
+    const runBackup = vi.fn().mockResolvedValue({
+      file: 'C:\\Drive\\db\\showroom-2026-08-23T10-00-00.zip',
+      name: 'showroom-2026-08-23T10-00-00.zip',
+      takenAt: '2026-08-23T10:00:00.000Z',
+      bytes: 3_100_000,
+      imagesCopied: 2,
+    });
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      backupStatus: vi.fn().mockResolvedValue(backedUp),
+      runBackup,
+    });
+    render(<Settings />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Back Up Now' }));
+
+    await waitFor(() => expect(runBackup).toHaveBeenCalled());
+    expect(await screen.findByText(/showroom-2026-08-23T10-00-00.zip/)).toBeInTheDocument();
+    expect(screen.getByText(/2 new images/)).toBeInTheDocument();
+  });
+
+  it('reports a backup failure plainly', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      runBackup: vi.fn().mockRejectedValue(new Error('Choose a backup folder in Settings first')),
+    });
+    render(<Settings />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Back Up Now' }));
+
+    expect(await screen.findByText(/Choose a backup folder/)).toBeInTheDocument();
+  });
+
+  it('lists snapshots available to restore', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      backupStatus: vi.fn().mockResolvedValue(backedUp),
+    });
+    render(<Settings />);
+
+    expect(await screen.findByText('showroom-2026-08-22T18-40-12.zip')).toBeInTheDocument();
+  });
+
+  it('warns before restoring', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      backupStatus: vi.fn().mockResolvedValue(backedUp),
+    });
+    render(<Settings />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+    expect(screen.getByText(/replace all current data/)).toBeInTheDocument();
+  });
+
+  it('restores only after the warning is confirmed', async () => {
+    const restoreBackup = vi.fn().mockResolvedValue({ restoredFrom: 'x' });
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      backupStatus: vi.fn().mockResolvedValue(backedUp),
+      restoreBackup,
+    });
+    render(<Settings />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    expect(restoreBackup).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, Restore and Restart' }));
+
+    await waitFor(() => {
+      expect(restoreBackup).toHaveBeenCalledWith({
+        snapshotFile: backedUp.snapshots[0].file,
+      });
+    });
   });
 });

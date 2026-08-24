@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
 import type { ZodType } from 'zod';
 import { ZodError } from 'zod';
 import type { Db } from '../db/connection';
@@ -29,6 +29,7 @@ import {
 } from '../services/collections';
 import { getDayActivity, listCompletedSales } from '../services/activity';
 import { getCustomerHistory } from '../services/customerHistory';
+import { runBackup, getBackupStatus, performRestore } from '../services/backup';
 
 export interface IpcContext {
   db: Db;
@@ -174,4 +175,20 @@ export function registerIpcHandlers(context: IpcContext): void {
   handle('dashboard:get', schemas.dashboardSchema, ({ historyMonths }) =>
     getDashboard(db, today(), historyMonths),
   );
+
+  handle('backup:run', schemas.noPayloadSchema, () =>
+    runBackup(db, paths, nowTimestamp()),
+  );
+
+  handle('backup:status', schemas.noPayloadSchema, () =>
+    getBackupStatus(db, nowTimestamp()),
+  );
+
+  handle('backup:restore', schemas.restoreSchema, ({ snapshotFile }) => {
+    const result = performRestore(paths, db, snapshotFile);
+    // The database handle is gone; the app must come back up on the new file.
+    app.relaunch();
+    app.exit(0);
+    return result;
+  });
 }
