@@ -2,10 +2,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import AdmZip from 'adm-zip';
 import { openDatabase, type Db } from '../db/connection';
 import { runMigrations } from '../db/migrations';
 import { seedDefaultSettings } from '../repositories/settings';
-import { insertPerson, findPersonById } from '../repositories/people';
+import { insertPerson } from '../repositories/people';
 import { appPaths, type AppPaths } from '../paths';
 import { createSnapshot, listSnapshots } from './snapshot';
 import { restoreSnapshot } from './restore';
@@ -111,6 +112,23 @@ describe('restoreSnapshot', () => {
     writeFileSync(bogus, 'not a zip at all');
 
     expect(() => restoreSnapshot(paths, destination, bogus)).toThrow(
+      'is not a usable backup',
+    );
+  });
+
+  it('refuses a valid archive that has no showroom.db entry', () => {
+    // A garbage file fails inside the AdmZip constructor and never reaches
+    // the entry check below it — this covers that second guard on its own,
+    // so a wrong entry name or an inverted condition there would be caught.
+    db.close();
+    mkdirSync(join(destination, 'db'), { recursive: true });
+    const wrongContents = join(destination, 'db', 'showroom-2026-01-01T00-00-00.zip');
+
+    const zip = new AdmZip();
+    zip.addFile('notes.txt', Buffer.from('not a database'));
+    zip.writeZip(wrongContents);
+
+    expect(() => restoreSnapshot(paths, destination, wrongContents)).toThrow(
       'is not a usable backup',
     );
   });

@@ -16,16 +16,21 @@ export interface RestoreResult {
   imagesRestored: number;
 }
 
+/** The two sidecar files SQLite's WAL mode may leave beside a database file. */
+function walSidecarsOf(dbFile: string): string[] {
+  return ['-wal', '-shm'].map((suffix) => `${dbFile}${suffix}`);
+}
+
 /**
  * WAL mode (see connection.ts) means committed writes can still be sitting in
  * `-wal`/`-shm` beside the old database file. Leaving them there would let
  * SQLite replay the outgoing database's tail onto the freshly restored one
  * the next time it opens, corrupting the very thing the restore just fixed.
- * Both are just caches of the file being replaced, so deleting them is safe.
+ * Their bytes are captured into the safety zip before this runs (see below),
+ * so removing them from the live directory here does not lose anything.
  */
 function clearStaleWalFiles(dbFile: string): void {
-  for (const suffix of ['-wal', '-shm']) {
-    const sidecar = `${dbFile}${suffix}`;
+  for (const sidecar of walSidecarsOf(dbFile)) {
     if (existsSync(sidecar)) unlinkSync(sidecar);
   }
 }
@@ -69,6 +74,17 @@ export function restoreSnapshot(
   if (existsSync(paths.dbFile)) {
     const safety = new AdmZip();
     safety.addLocalFile(paths.dbFile);
+
+    // A `-wal` beside the outgoing database can hold transactions that are
+    // already committed but not yet checkpointed into the main file — bytes
+    // that exist nowhere else. clearStaleWalFiles deletes them from the live
+    // directory further down, so they are kept here for manual recovery.
+    // Restoring this zip through the app only extracts showroom.db; getting
+    // these back is a by-hand step, but at least the bytes are not gone.
+    for (const sidecar of walSidecarsOf(paths.dbFile)) {
+      if (existsSync(sidecar)) safety.addLocalFile(sidecar);
+    }
+
     safety.writeZip(safetySnapshot);
   }
 
