@@ -217,9 +217,32 @@ function personByCnic(db: Db, cnic: string, line: number): number {
 }
 
 /**
+ * Blank means no fixed due day. Unvalidated, a garbage value would reach
+ * better-sqlite3 as NaN and surface as a raw driver error instead of a row
+ * number the operator can act on.
+ */
+function dueDay(row: Record<string, string>, line: number): number | null {
+  const value = field(row, 'due_day');
+  if (!value) return null;
+
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 31) {
+    throw new Error(`Row ${line}: due_day "${value}" must be a day of the month from 1 to 31`);
+  }
+  return parsed;
+}
+
+/**
  * The hard case from spec section 6.2: a customer already part way through a
  * contract. The schedule is generated from the original terms, then a single
  * `opening_balance` payment reproduces what has already been collected.
+ *
+ * This deliberately does not call `createSale`: that path unconditionally
+ * records an `advance`-kind payment whenever advanceAmount > 0, which every
+ * mid-contract row would trigger and would invent exactly the income spec
+ * 4.6 forbids. `createSale` transacts a sale happening today; this
+ * reproduces one that already happened on paper — the two only look alike
+ * mechanically. Do not fold them back together.
  */
 export function importSalesCsv(db: Db, text: string, now: IsoTimestamp): ImportReport {
   const parsed = table(text, [
@@ -254,8 +277,6 @@ export function importSalesCsv(db: Db, text: string, now: IsoTimestamp): ImportR
             ? rupees(row, 'opening_baqaya', line)
             : salePrice - advanceAmount;
 
-      const dueDayText = field(row, 'due_day');
-
       const saleId = insertSale(
         db,
         {
@@ -268,7 +289,7 @@ export function importSalesCsv(db: Db, text: string, now: IsoTimestamp): ImportR
           advanceAmount,
           openingBaqaya: baqaya,
           saleDate,
-          dueDay: dueDayText ? Number(dueDayText) : null,
+          dueDay: dueDay(row, line),
         },
         now,
       );

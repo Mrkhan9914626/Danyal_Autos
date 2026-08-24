@@ -151,6 +151,16 @@ Honda,CD70,Red,ENG-2,CHS-2,abc,185000,2026-08-01,pending`,
     ).toThrow('Row 2: cost_price "1e3" is not a number');
   });
 
+  it('rejects a price with a bare trailing dot', () => {
+    expect(() =>
+      importMotorcyclesCsv(
+        db,
+        `${header}\nHonda,CD70,Red,ENG-1,CHS-1,150.,185000,2026-08-01,pending`,
+        NOW,
+      ),
+    ).toThrow('Row 2: cost_price "150." is not a number');
+  });
+
   it('rejects a file missing a required column', () => {
     expect(() =>
       importMotorcyclesCsv(db, 'company,model\nHonda,CD70', NOW),
@@ -405,6 +415,12 @@ Guarantor Sahib,61101-7654321-1,,,`,
         NOW,
       ),
     ).toThrow('Row 2: already_paid 30000 is more than the Baqaya Raqam 25000');
+
+    // This guard fires after insertSale, insertInstallments and
+    // markMotorcycleSold have already run for the row — the one case in this
+    // file where rollback has to undo real writes, not just skip them.
+    expect(findSaleByKhata(db, '1042')).toBeNull();
+    expect(listMotorcycles(db, { stockStatus: 'available' })).toHaveLength(2);
   });
 
   it('rejects an unknown sale type', () => {
@@ -416,6 +432,17 @@ Guarantor Sahib,61101-7654321-1,,,`,
         NOW,
       ),
     ).toThrow('Row 2: type must be cash, installment or muddat');
+  });
+
+  it('rejects a due_day that is not a number', () => {
+    expect(() =>
+      importSalesCsv(
+        db,
+        `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,abc,2026-09-05,8500,0`,
+        NOW,
+      ),
+    ).toThrow('Row 2: due_day "abc" must be a day of the month from 1 to 31');
   });
 
   it('rejects the whole file when the second row is bad', () => {
