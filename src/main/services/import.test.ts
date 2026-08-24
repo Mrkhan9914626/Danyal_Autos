@@ -5,6 +5,10 @@ import { seedDefaultSettings } from '../repositories/settings';
 import { listMotorcycles } from '../repositories/motorcycles';
 import { searchIndex } from '../repositories/searchIndex';
 import { importMotorcyclesCsv, importPeopleCsv } from './import';
+import { getAccount } from './payments';
+import { getDayActivity } from './activity';
+import { findSaleByKhata } from '../repositories/sales';
+import { importSalesCsv } from './import';
 
 const NOW = '2026-08-22T10:00:00.000Z';
 let db: Db;
@@ -113,6 +117,40 @@ Honda,CD70,Red,ENG-2,CHS-2,abc,185000,2026-08-01,pending`,
     ).toThrow('Row 2: chit_status must be pending or received');
   });
 
+  it('defaults to chit pending when the chit_status column is omitted entirely', () => {
+    importMotorcyclesCsv(
+      db,
+      'company,model,colour,engine_no,chassis_no,cost_price,sale_price,acquired_on\n' +
+        'Honda,CD70,Red,ENG-1,CHS-1,150000,185000,2026-08-01',
+      NOW,
+    );
+
+    expect(listMotorcycles(db)[0].chitStatus).toBe('pending');
+  });
+
+  // A dot used as a thousands separator ("150.000") or scientific notation
+  // ("1e3") both parse cleanly through Number(), so a naive parse would
+  // silently store the wrong rupee figure instead of failing loudly.
+  it('rejects a price using a dot as a thousands separator', () => {
+    expect(() =>
+      importMotorcyclesCsv(
+        db,
+        `${header}\nHonda,CD70,Red,ENG-1,CHS-1,150.000,185000,2026-08-01,pending`,
+        NOW,
+      ),
+    ).toThrow('Row 2: cost_price "150.000" is not a number');
+  });
+
+  it('rejects a price written in scientific notation', () => {
+    expect(() =>
+      importMotorcyclesCsv(
+        db,
+        `${header}\nHonda,CD70,Red,ENG-1,CHS-1,1e3,185000,2026-08-01,pending`,
+        NOW,
+      ),
+    ).toThrow('Row 2: cost_price "1e3" is not a number');
+  });
+
   it('rejects a file missing a required column', () => {
     expect(() =>
       importMotorcyclesCsv(db, 'company,model\nHonda,CD70', NOW),
@@ -184,5 +222,214 @@ Guarantor Sahib,61101-7654321-1,,,old customer`,
     ).toThrow('Row 3: name is required');
 
     expect(searchIndex(db, 'Ali Raza')).toEqual([]);
+  });
+});
+
+describe('importSalesCsv', () => {
+  const salesHeader =
+    'khata_number,type,engine_no,customer_cnic,guarantor_cnic,sale_price,advance_amount,' +
+    'opening_baqaya,sale_date,due_day,first_due_date,installment_amount,already_paid';
+
+  beforeEach(() => {
+    importMotorcyclesCsv(
+      db,
+      `company,model,colour,engine_no,chassis_no,cost_price,sale_price,acquired_on,chit_status
+Honda,CD70,Red,ENG-1,CHS-1,150000,185000,2026-08-01,pending
+Honda,CD70,Red,ENG-2,CHS-2,150000,185000,2026-08-01,pending`,
+      NOW,
+    );
+    importPeopleCsv(
+      db,
+      `name,cnic,phone,address,notes
+Ali Raza,61101-1234567-1,0300-1234567,,
+Guarantor Sahib,61101-7654321-1,,,`,
+      NOW,
+    );
+  });
+
+  it('imports an untouched installment sale', () => {
+    const report = importSalesCsv(
+      db,
+      `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,61101-7654321-1,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+      NOW,
+    );
+
+    expect(report.imported).toBe(1);
+
+    const sale = findSaleByKhata(db, '1042')!;
+    const account = getAccount(db, sale.id, '2026-08-06');
+    expect(account.installments).toHaveLength(3);
+    expect(account.outstanding).toBe(25000);
+  });
+
+  it('links the customer and guarantor by CNIC', () => {
+    importSalesCsv(
+      db,
+      `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,61101-7654321-1,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+      NOW,
+    );
+
+    const sale = findSaleByKhata(db, '1042')!;
+    const account = getAccount(db, sale.id, '2026-08-06');
+
+    expect(account.customer.name).toBe('Ali Raza');
+    expect(account.guarantor!.name).toBe('Guarantor Sahib');
+  });
+
+  it('takes the motorcycle out of stock', () => {
+    importSalesCsv(
+      db,
+      `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+      NOW,
+    );
+
+    expect(listMotorcycles(db, { stockStatus: 'available' })).toHaveLength(1);
+  });
+
+  it('reproduces a mid-contract position from a running total', () => {
+    importSalesCsv(
+      db,
+      `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,12000`,
+      NOW,
+    );
+
+    const sale = findSaleByKhata(db, '1042')!;
+    const account = getAccount(db, sale.id, '2026-10-06');
+
+    // 12,000 clears installment 1 and part of 2.
+    expect(account.installments[0].status).toBe('paid');
+    expect(account.installments[1].allocated).toBe(3500);
+    expect(account.outstanding).toBe(13000);
+  });
+
+  it('marks the imported money as an opening balance, not income', () => {
+    importSalesCsv(
+      db,
+      `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,12000`,
+      NOW,
+    );
+
+    const sale = findSaleByKhata(db, '1042')!;
+    const account = getAccount(db, sale.id, '2026-10-06');
+    const opening = account.payments.find((p) => p.kind === 'opening_balance')!;
+
+    expect(opening.amount).toBe(12000);
+    // It shows in the ledger but must never inflate the day's takings.
+    expect(getDayActivity(db, '2026-08-05').total).toBe(0);
+  });
+
+  it('creates no opening-balance payment when nothing was paid', () => {
+    importSalesCsv(
+      db,
+      `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+      NOW,
+    );
+
+    const sale = findSaleByKhata(db, '1042')!;
+    const account = getAccount(db, sale.id, '2026-08-06');
+    expect(account.payments.filter((p) => p.kind === 'opening_balance')).toHaveLength(0);
+  });
+
+  it('creates no advance payment either, since that money predates the system', () => {
+    importSalesCsv(
+      db,
+      `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+      NOW,
+    );
+
+    expect(getDayActivity(db, '2026-08-05').advanceTotal).toBe(0);
+  });
+
+  it('imports a fully settled sale', () => {
+    importSalesCsv(
+      db,
+      `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,25000`,
+      NOW,
+    );
+
+    const sale = findSaleByKhata(db, '1042')!;
+    expect(getAccount(db, sale.id, '2026-12-01').isComplete).toBe(true);
+  });
+
+  it('imports a cash sale with no schedule', () => {
+    importSalesCsv(
+      db,
+      `${salesHeader}
+1099,cash,ENG-2,61101-1234567-1,,185000,185000,0,2026-08-06,,,,0`,
+      NOW,
+    );
+
+    const sale = findSaleByKhata(db, '1099')!;
+    const account = getAccount(db, sale.id, '2026-08-07');
+
+    expect(account.installments).toHaveLength(0);
+    expect(account.isComplete).toBe(true);
+  });
+
+  it('rejects an unknown engine number', () => {
+    expect(() =>
+      importSalesCsv(
+        db,
+        `${salesHeader}
+1042,installment,ENG-99,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+        NOW,
+      ),
+    ).toThrow('Row 2: no motorcycle with engine number "ENG-99"');
+  });
+
+  it('rejects an unknown customer CNIC', () => {
+    expect(() =>
+      importSalesCsv(
+        db,
+        `${salesHeader}
+1042,installment,ENG-1,99999-9999999-9,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+        NOW,
+      ),
+    ).toThrow('Row 2: no person with CNIC "99999-9999999-9"');
+  });
+
+  it('rejects an already_paid larger than the baqaya', () => {
+    expect(() =>
+      importSalesCsv(
+        db,
+        `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,30000`,
+        NOW,
+      ),
+    ).toThrow('Row 2: already_paid 30000 is more than the Baqaya Raqam 25000');
+  });
+
+  it('rejects an unknown sale type', () => {
+    expect(() =>
+      importSalesCsv(
+        db,
+        `${salesHeader}
+1042,lease,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+        NOW,
+      ),
+    ).toThrow('Row 2: type must be cash, installment or muddat');
+  });
+
+  it('rejects the whole file when the second row is bad', () => {
+    expect(() =>
+      importSalesCsv(
+        db,
+        `${salesHeader}
+1042,installment,ENG-1,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0
+1043,installment,ENG-99,61101-1234567-1,,185000,160000,25000,2026-08-05,5,2026-09-05,8500,0`,
+        NOW,
+      ),
+    ).toThrow('Row 3: no motorcycle with engine number "ENG-99"');
+
+    expect(findSaleByKhata(db, '1042')).toBeNull();
+    expect(listMotorcycles(db, { stockStatus: 'available' })).toHaveLength(2);
   });
 });

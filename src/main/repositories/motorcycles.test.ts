@@ -4,6 +4,7 @@ import { runMigrations } from '../db/migrations';
 import {
   insertMotorcycle,
   findMotorcycleById,
+  findMotorcycleByEngineNo,
   listMotorcycles,
   markMotorcycleSold,
   setChitStatus,
@@ -100,5 +101,14 @@ describe('motorcycles repository', () => {
     insertMotorcycle(db, bike({ engineNo: 'ENG-2', chassisNo: 'CHS-2' }), NOW);
 
     expect(listMotorcycles(db)).toHaveLength(2);
+  });
+
+  it('finds a motorcycle by engine number', () => {
+    insertMotorcycle(db, bike(), NOW);
+    expect(findMotorcycleByEngineNo(db, 'ENG-1')!.company).toBe('Honda');
+  });
+
+  it('returns null for an unknown engine number', () => {
+    expect(findMotorcycleByEngineNo(db, 'ENG-404')).toBeNull();
   });
 });

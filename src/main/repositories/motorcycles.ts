@@ -88,6 +88,13 @@ export function findMotorcycleById(db: Db, id: number): MotorcycleRow | null {
   return raw ? toMotorcycle(raw) : null;
 }
 
+export function findMotorcycleByEngineNo(db: Db, engineNo: string): MotorcycleRow | null {
+  const raw = db.prepare('SELECT * FROM motorcycles WHERE engine_no = ?').get(engineNo) as
+    | RawMotorcycle
+    | undefined;
+  return raw ? toMotorcycle(raw) : null;
+}
+
 /**
  * Stock status and chit status are independent axes: a sold motorcycle can
  * still be waiting for its chit, so they filter separately.

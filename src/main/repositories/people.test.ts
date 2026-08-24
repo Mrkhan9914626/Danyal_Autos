@@ -4,6 +4,7 @@ import { runMigrations } from '../db/migrations';
 import {
   insertPerson,
   findPersonById,
+  findPersonByCnic,
   updatePersonImagePath,
   listPeopleMissingCnicImage,
 } from './people';
@@ -39,6 +40,15 @@ describe('people repository', () => {
 
   it('returns null for an unknown id', () => {
     expect(findPersonById(db, 999)).toBeNull();
+  });
+
+  it('finds a person by CNIC', () => {
+    insertPerson(db, { name: 'Ali Raza', cnic: '61101-1234567-1' }, NOW);
+    expect(findPersonByCnic(db, '61101-1234567-1')!.name).toBe('Ali Raza');
+  });
+
+  it('returns null for an unknown CNIC', () => {
+    expect(findPersonByCnic(db, '00000-0000000-0')).toBeNull();
   });
 
   it('attaches a CNIC image path', () => {

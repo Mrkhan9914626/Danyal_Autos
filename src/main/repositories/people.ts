@@ -66,6 +66,11 @@ export function findPersonById(db: Db, id: number): PersonRow | null {
   return raw ? toPerson(raw) : null;
 }
 
+export function findPersonByCnic(db: Db, cnic: string): PersonRow | null {
+  const raw = db.prepare('SELECT * FROM people WHERE cnic = ?').get(cnic) as RawPerson | undefined;
+  return raw ? toPerson(raw) : null;
+}
+
 export function updatePersonImagePath(db: Db, id: number, relativePath: string): void {
   db.prepare('UPDATE people SET cnic_front_path = ? WHERE id = ?').run(relativePath, id);
 }
