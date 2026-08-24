@@ -1,6 +1,13 @@
 export interface CsvTable {
   headers: string[];
   rows: Record<string, string>[];
+  /**
+   * The physical 1-based line each row started on, parallel to `rows` (same
+   * length, same order). Blank lines are dropped before rows are built, so a
+   * row's position in the array is not its line — this is what lets error
+   * messages point at the true line in the operator's spreadsheet.
+   */
+  rowLines: number[];
 }
 
 interface RecordWithLine {
@@ -94,7 +101,10 @@ export function parseCsv(text: string): CsvTable {
     throw new Error('The file has no rows');
   }
 
-  const rows = records.slice(1).map((record) => {
+  const rows: Record<string, string>[] = [];
+  const rowLines: number[] = [];
+
+  for (const record of records.slice(1)) {
     const values = record.fields;
     if (values.length > headers.length) {
       throw new Error(
@@ -106,10 +116,11 @@ export function parseCsv(text: string): CsvTable {
     headers.forEach((header, column) => {
       row[header] = (values[column] ?? '').trim();
     });
-    return row;
-  });
+    rows.push(row);
+    rowLines.push(record.lineNumber);
+  }
 
-  return { headers, rows };
+  return { headers, rows, rowLines };
 }
 
 export function requireColumns(table: CsvTable, required: string[]): void {

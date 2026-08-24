@@ -79,6 +79,11 @@ describe('parseCsv', () => {
   it('rejects input that is only empty quotes', () => {
     expect(() => parseCsv('""')).toThrow('The file is empty');
   });
+
+  it('exposes the true physical line each row started on, skipping blank lines', () => {
+    const table = parseCsv('name\n\nAli Raza\nGuarantor Sahib');
+    expect(table.rowLines).toEqual([3, 4]);
+  });
 });
 
 describe('requireColumns', () => {
