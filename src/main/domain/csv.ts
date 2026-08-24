@@ -3,15 +3,23 @@ export interface CsvTable {
   rows: Record<string, string>[];
 }
 
+interface RecordWithLine {
+  fields: string[];
+  lineNumber: number;
+}
+
 /**
  * A character-by-character scan rather than a split, because a showroom's
  * spreadsheet export will contain quoted addresses with commas in them.
+ * Returns records paired with the 1-based physical line number each started on.
  */
-function splitFields(text: string): string[][] {
-  const records: string[][] = [];
+function splitFields(text: string): RecordWithLine[] {
+  const records: RecordWithLine[] = [];
   let field = '';
   let record: string[] = [];
   let inQuotes = false;
+  let lineNumber = 1;
+  let recordStartLine = 1;
 
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
@@ -25,6 +33,9 @@ function splitFields(text: string): string[][] {
           inQuotes = false;
         }
       } else {
+        if (char === '\n') {
+          lineNumber += 1;
+        }
         field += char;
       }
       continue;
@@ -37,9 +48,11 @@ function splitFields(text: string): string[][] {
       field = '';
     } else if (char === '\n') {
       record.push(field);
-      records.push(record);
+      records.push({ fields: record, lineNumber: recordStartLine });
       record = [];
       field = '';
+      lineNumber += 1;
+      recordStartLine = lineNumber;
     } else if (char !== '\r') {
       field += char;
     }
@@ -47,7 +60,7 @@ function splitFields(text: string): string[][] {
 
   if (field !== '' || record.length > 0) {
     record.push(field);
-    records.push(record);
+    records.push({ fields: record, lineNumber: recordStartLine });
   }
 
   return records;
@@ -60,13 +73,14 @@ export function parseCsv(text: string): CsvTable {
   }
 
   const records = splitFields(withoutBom).filter(
-    (record) => !(record.length === 1 && (record[0] ?? '').trim() === ''),
+    (record) => !(record.fields.length === 1 && (record.fields[0] ?? '').trim() === ''),
   );
 
   if (!records[0]) {
+    // Input consisted only of quotes or was otherwise not recognized as records.
     throw new Error('The file is empty');
   }
-  const headers = records[0].map((header) => header.trim());
+  const headers = records[0].fields.map((header) => header.trim());
 
   const seen = new Set<string>();
   for (const header of headers) {
@@ -80,10 +94,11 @@ export function parseCsv(text: string): CsvTable {
     throw new Error('The file has no rows');
   }
 
-  const rows = records.slice(1).map((values, index) => {
+  const rows = records.slice(1).map((record) => {
+    const values = record.fields;
     if (values.length > headers.length) {
       throw new Error(
-        `Row ${index + 2} has ${values.length} values but there are ${headers.length} columns`,
+        `Row ${record.lineNumber} has ${values.length} values but there are ${headers.length} columns`,
       );
     }
 

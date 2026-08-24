@@ -61,6 +61,24 @@ describe('parseCsv', () => {
   it('rejects a duplicate header', () => {
     expect(() => parseCsv('name,name\nAli,Raza')).toThrow('Duplicate column "name"');
   });
+
+  it('reports the correct physical line for a bad row after a blank line', () => {
+    expect(() => parseCsv('name\n\nAli,Extra')).toThrow('Row 3 has 2 values but there are 1 columns');
+  });
+
+  it('reports the correct physical line for a bad row after a quoted field with newline', () => {
+    expect(() => parseCsv('name,address\nAli,"Line one\nLine two"\nRaza,111,222')).toThrow(
+      'Row 4 has 3 values but there are 2 columns',
+    );
+  });
+
+  it('rejects input that is only unmatched quotes', () => {
+    expect(() => parseCsv('"')).toThrow('The file is empty');
+  });
+
+  it('rejects input that is only empty quotes', () => {
+    expect(() => parseCsv('""')).toThrow('The file is empty');
+  });
 });
 
 describe('requireColumns', () => {
