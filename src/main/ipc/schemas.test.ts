@@ -9,6 +9,7 @@ import {
   logCallSchema,
   dismissSchema,
   daySchema,
+  setSettingSchema,
 } from './schemas';
 
 describe('addBatchSchema', () => {
@@ -173,5 +174,37 @@ describe('daySchema', () => {
 
   it('rejects a non-ISO date', () => {
     expect(() => daySchema.parse({ date: '05-09-2026' })).toThrow();
+  });
+});
+
+describe('setSettingSchema', () => {
+  it('accepts a whole-number backup retention', () => {
+    const parsed = setSettingSchema.parse({ key: 'backup_retention', value: '60' });
+    expect(parsed.value).toBe('60');
+  });
+
+  // Number('') is 0 and Number('6O') is NaN — either would reach pruneSnapshots
+  // as a bad "keep" count if this refine did not stop it here first.
+  it('rejects a blank backup retention', () => {
+    expect(() => setSettingSchema.parse({ key: 'backup_retention', value: '' })).toThrow(
+      'Backups to keep must be a whole number of at least 1.',
+    );
+  });
+
+  it('rejects a non-numeric backup retention', () => {
+    expect(() => setSettingSchema.parse({ key: 'backup_retention', value: '6O' })).toThrow(
+      'Backups to keep must be a whole number of at least 1.',
+    );
+  });
+
+  it('rejects a zero backup retention', () => {
+    expect(() => setSettingSchema.parse({ key: 'backup_retention', value: '0' })).toThrow(
+      'Backups to keep must be a whole number of at least 1.',
+    );
+  });
+
+  it('leaves other settings alone', () => {
+    const parsed = setSettingSchema.parse({ key: 'showroom_name', value: '' });
+    expect(parsed.value).toBe('');
   });
 });

@@ -183,6 +183,21 @@ describe('pruneSnapshots', () => {
     // Images are copied once and are the only copy — pruning must not reach them.
     expect(readdirSync(join(destination, 'images'))).toEqual(['person-1.jpg']);
   });
+
+  it('deletes nothing when the limit is nonsense rather than deleting everything', async () => {
+    for (const day of ['21', '22', '23']) {
+      await createSnapshot(db, paths, destination, `2026-08-${day}T10:00:00.000Z`);
+    }
+
+    // NaN, negative and fractional all coerce badly through Array.prototype.slice
+    // (slice(NaN) reads as slice(0), i.e. "keep everything from index 0" — the
+    // whole array). Every one of these must be a no-op, not a wipeout.
+    for (const badLimit of [NaN, -1, 1.5]) {
+      expect(pruneSnapshots(destination, badLimit)).toEqual([]);
+    }
+
+    expect(listSnapshots(destination)).toHaveLength(3);
+  });
 });
 
 describe('copyNewImages', () => {

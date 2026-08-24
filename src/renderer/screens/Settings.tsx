@@ -22,6 +22,7 @@ export function Settings(): JSX.Element {
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   useEffect(() => {
     api.getSettings().then(setValues).catch((err) => {
@@ -62,6 +63,17 @@ export function Settings(): JSX.Element {
       setBackup(await api.backupStatus());
     } catch (err) {
       setBackupError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function restoreNow(snapshotFile: string): Promise<void> {
+    setRestoreError(null);
+    try {
+      await api.restoreBackup({ snapshotFile });
+      // On success the main process relaunches the app; there is nothing
+      // further to update here before this renderer is gone.
+    } catch (err) {
+      setRestoreError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -139,7 +151,14 @@ export function Settings(): JSX.Element {
                 <td>{snapshot.name}</td>
                 <td className="num">{Math.round(snapshot.bytes / 1024)} KB</td>
                 <td>
-                  <button onClick={() => setConfirmRestore(snapshot.file)}>Restore</button>
+                  <button
+                    onClick={() => {
+                      setConfirmRestore(snapshot.file);
+                      setRestoreError(null);
+                    }}
+                  >
+                    Restore
+                  </button>
                 </td>
               </tr>
             ))}
@@ -155,13 +174,18 @@ export function Settings(): JSX.Element {
               This will replace all current data with the contents of that backup and restart the
               app. The data being replaced is saved to a new backup first, so this can be undone.
             </p>
-            <button
-              className="primary"
-              onClick={() => void api.restoreBackup({ snapshotFile: confirmRestore })}
-            >
+            <button className="primary" onClick={() => void restoreNow(confirmRestore)}>
               Yes, Restore and Restart
             </button>
-            <button onClick={() => setConfirmRestore(null)}>Cancel</button>
+            <button
+              onClick={() => {
+                setConfirmRestore(null);
+                setRestoreError(null);
+              }}
+            >
+              Cancel
+            </button>
+            {restoreError && <p className="error">{restoreError}</p>}
           </>
         )}
       </div>

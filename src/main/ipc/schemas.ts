@@ -106,6 +106,10 @@ export const setSettingSchema = z
   .refine(
     (data) => data.key !== 'defaulter_threshold' || /^[1-9]\d*$/.test(data.value),
     { message: 'Defaulter threshold must be a whole number of at least 1.', path: ['value'] },
+  )
+  .refine(
+    (data) => data.key !== 'backup_retention' || /^[1-9]\d*$/.test(data.value),
+    { message: 'Backups to keep must be a whole number of at least 1.', path: ['value'] },
   );
 
 export const printReceiptSchema = z.object({ paymentId: z.number().int().positive() });

@@ -130,8 +130,20 @@ export function listSnapshots(destination: string): SnapshotInfo[] {
 /**
  * Prunes database snapshots only. Images are the single copy of a customer's
  * document and are never removed here.
+ *
+ * A malformed `keep` (NaN, negative, fractional) must not reach `.slice()`:
+ * `Array.prototype.slice(NaN)` coerces to `slice(0)`, which returns the
+ * *whole* array — so a bad retention setting would delete every backup,
+ * including the one this same call just wrote. Failing safe here means
+ * pruning nothing, which is always recoverable; throwing would instead abort
+ * a backup that already succeeded, and on app close that error is only ever
+ * logged where nobody is looking.
  */
 export function pruneSnapshots(destination: string, keep: number): string[] {
+  if (!Number.isInteger(keep) || keep < 0) {
+    return [];
+  }
+
   const removed: string[] = [];
 
   for (const snapshot of listSnapshots(destination).slice(keep)) {

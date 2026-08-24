@@ -48,8 +48,10 @@ export async function runBackup(
   const folder = requireFolder(db);
   const result = await createSnapshot(db, paths, folder, now);
 
-  pruneSnapshots(folder, Number(getSetting(db, 'backup_retention')));
+  // Record success before pruning: if pruning throws, the snapshot just
+  // written is already on disk and must not read back as "never backed up".
   setSetting(db, 'last_backup_at', now);
+  pruneSnapshots(folder, Number(getSetting(db, 'backup_retention')));
 
   return result;
 }

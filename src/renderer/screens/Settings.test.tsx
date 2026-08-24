@@ -231,4 +231,20 @@ describe('Settings backup panel', () => {
       });
     });
   });
+
+  it('reports a restore failure plainly', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      backupStatus: vi.fn().mockResolvedValue(backedUp),
+      restoreBackup: vi.fn().mockRejectedValue(
+        new Error('showroom-2026-08-22T18-40-12.zip is not a usable backup'),
+      ),
+    });
+    render(<Settings />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, Restore and Restart' }));
+
+    expect(await screen.findByText(/is not a usable backup/)).toBeInTheDocument();
+  });
 });
