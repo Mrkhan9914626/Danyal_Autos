@@ -50,6 +50,7 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
       isStale: true, retention: 60, snapshots: [],
     }),
     restoreBackup: vi.fn().mockResolvedValue({ restoredFrom: '' }),
+    importCsv: vi.fn().mockResolvedValue({ imported: 0, skipped: 0 }),
     ...overrides,
   };
 

@@ -42,6 +42,8 @@ const api = {
   runBackup: () => ipcRenderer.invoke('backup:run', {}),
   backupStatus: () => ipcRenderer.invoke('backup:status', {}),
   restoreBackup: (payload: unknown) => ipcRenderer.invoke('backup:restore', payload),
+
+  importCsv: (payload: unknown) => ipcRenderer.invoke('import:csv', payload),
 };
 
 contextBridge.exposeInMainWorld('showroom', api);

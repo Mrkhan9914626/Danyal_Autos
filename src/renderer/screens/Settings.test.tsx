@@ -248,3 +248,73 @@ describe('Settings backup panel', () => {
     expect(await screen.findByText(/is not a usable backup/)).toBeInTheDocument();
   });
 });
+
+describe('Settings import panel', () => {
+  it('states the order the files must be imported in', async () => {
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings) });
+    render(<Settings />);
+
+    expect(await screen.findByText(/motorcycles first, then people, then sales/i)).toBeInTheDocument();
+  });
+
+  it('imports a pasted motorcycles file', async () => {
+    const importCsv = vi.fn().mockResolvedValue({ imported: 3, skipped: 0 });
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), importCsv });
+    render(<Settings />);
+
+    await userEvent.selectOptions(await screen.findByLabelText('Import Type'), 'motorcycles');
+    await userEvent.type(screen.getByLabelText('CSV Contents'), 'company,model');
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    await waitFor(() => {
+      expect(importCsv).toHaveBeenCalledWith({ kind: 'motorcycles', text: 'company,model' });
+    });
+  });
+
+  it('reports how many rows were imported', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      importCsv: vi.fn().mockResolvedValue({ imported: 3, skipped: 0 }),
+    });
+    render(<Settings />);
+
+    await userEvent.type(await screen.findByLabelText('CSV Contents'), 'company,model');
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    expect(await screen.findByText(/Imported 3 rows/)).toBeInTheDocument();
+  });
+
+  it('shows the failing row when the file is rejected', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      importCsv: vi.fn().mockRejectedValue(new Error('Row 3: no motorcycle with engine number "ENG-99"')),
+    });
+    render(<Settings />);
+
+    await userEvent.type(await screen.findByLabelText('CSV Contents'), 'bad,data');
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    expect(await screen.findByText(/Row 3: no motorcycle/)).toBeInTheDocument();
+  });
+
+  it('says plainly that a rejected file changes nothing', async () => {
+    installMockApi({
+      getSettings: vi.fn().mockResolvedValue(settings),
+      importCsv: vi.fn().mockRejectedValue(new Error('Row 3: bad')),
+    });
+    render(<Settings />);
+
+    await userEvent.type(await screen.findByLabelText('CSV Contents'), 'bad,data');
+    await userEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    expect(await screen.findByText(/Nothing was imported/)).toBeInTheDocument();
+  });
+
+  it('will not import an empty box', async () => {
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings) });
+    render(<Settings />);
+
+    await screen.findByLabelText('CSV Contents');
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
+  });
+});

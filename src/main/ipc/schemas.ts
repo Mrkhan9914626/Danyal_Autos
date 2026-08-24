@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IMPORT_KINDS } from '../domain/types';
 
 /**
  * Nullable fields use `.nullable().default(null)` instead of `.nullish()` because
@@ -154,3 +155,8 @@ export const dashboardSchema = z.object({
 });
 
 export const restoreSchema = z.object({ snapshotFile: z.string().min(1) });
+
+export const importCsvSchema = z.object({
+  kind: z.enum(IMPORT_KINDS),
+  text: z.string().min(1),
+});

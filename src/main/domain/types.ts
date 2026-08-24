@@ -10,3 +10,7 @@ export type PaymentMethod = 'cash' | 'bank' | 'other';
 export type InstallmentStatus = 'paid' | 'partial' | 'due' | 'overdue';
 export type StockStatus = 'available' | 'sold';
 export type ChitStatus = 'pending' | 'received';
+
+/** Which paper ledger is being imported; also the CSV import IPC schema's `kind`. */
+export const IMPORT_KINDS = ['motorcycles', 'people', 'sales'] as const;
+export type ImportKind = (typeof IMPORT_KINDS)[number];
