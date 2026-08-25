@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { api } from '../ipc';
 import { Field } from '../components/Field';
@@ -33,6 +33,10 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
   const [chitReceived, setChitReceived] = useState(false);
   const [installmentAmount, setInstallmentAmount] = useState('');
   const [installmentCount, setInstallmentCount] = useState('');
+  const nextMuddatRowKey = useRef(1);
+  const [muddatRows, setMuddatRows] = useState<{ key: number; dueDate: string; amount: string }[]>([
+    { key: 0, dueDate: '', amount: '' },
+  ]);
   const [method, setMethod] = useState<PaymentMethod>('cash');
 
   useEffect(() => {
@@ -44,6 +48,22 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
   const computedBaqaya = Math.max(0, (Number(salePrice) || 0) - (Number(advance) || 0));
   const baqaya = baqayaOverride ?? String(computedBaqaya);
   const needsSchedule = type !== 'cash';
+  const isInstallment = type === 'installment';
+  const isMuddat = type === 'muddat';
+  const muddatTotal = muddatRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+
+  function addMuddatRow(): void {
+    const key = nextMuddatRowKey.current++;
+    setMuddatRows((rows) => [...rows, { key, dueDate: '', amount: '' }]);
+  }
+
+  function removeMuddatRow(key: number): void {
+    setMuddatRows((rows) => (rows.length === 1 ? rows : rows.filter((row) => row.key !== key)));
+  }
+
+  function updateMuddatRow(key: number, patch: Partial<{ dueDate: string; amount: string }>): void {
+    setMuddatRows((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  }
 
   function validate(): string | null {
     if (!customerName.trim()) return 'Enter the customer name.';
@@ -51,9 +71,18 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
     if (!khataNumber.trim()) return 'Enter the khata number.';
     if (!saleDate) return 'Enter the sale date.';
     if (!salePrice || Number(salePrice) <= 0) return 'Enter the sale price.';
-    if (needsSchedule) {
+    if (isInstallment) {
       if (!firstDueDate) return 'Enter the first due date.';
       if (!installmentAmount && !installmentCount) return 'Enter an installment amount or a count.';
+    }
+    if (isMuddat) {
+      for (const row of muddatRows) {
+        if (!row.dueDate) return 'Enter a due date for every installment.';
+        if (!row.amount || Number(row.amount) <= 0) return 'Enter an amount for every installment.';
+      }
+      if (muddatTotal !== Number(baqaya)) {
+        return `Schedule total (Rs ${muddatTotal.toLocaleString('en-PK')}) must equal the Baqaya Raqam (Rs ${Number(baqaya).toLocaleString('en-PK')}).`;
+      }
     }
     return null;
   }
@@ -104,13 +133,21 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
         saleDate,
         method,
         chitReceived,
-        ...(needsSchedule
+        ...(needsSchedule ? { openingBaqaya: Number(baqaya) } : {}),
+        ...(isInstallment
           ? {
-              openingBaqaya: Number(baqaya),
               firstDueDate,
               ...(installmentAmount
                 ? { installmentAmount: Number(installmentAmount) }
                 : { installmentCount: Number(installmentCount) }),
+            }
+          : {}),
+        ...(isMuddat
+          ? {
+              installments: muddatRows.map((row) => ({
+                dueDate: row.dueDate,
+                amount: Number(row.amount),
+              })),
             }
           : {}),
       });
@@ -218,7 +255,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
               <option value="yes">Yes</option>
             </select>
           </Field>
-          {needsSchedule && (
+          {isInstallment && (
             <>
               <Field label="First Due Date">
                 <DateInput aria-label="First Due Date" value={firstDueDate} onChange={setFirstDueDate} placeholder="2026-09-05" />
@@ -232,6 +269,54 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
             </>
           )}
         </div>
+
+        {isMuddat && (
+          <div className="panel">
+            <h3>Installment Schedule</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th><th>Due Date</th><th className="num">Amount</th><th />
+                </tr>
+              </thead>
+              <tbody>
+                {muddatRows.map((row, index) => (
+                  <tr key={row.key}>
+                    <td>{index + 1}</td>
+                    <td>
+                      <DateInput
+                        aria-label={`Installment ${index + 1} Due Date`}
+                        value={row.dueDate}
+                        onChange={(value) => updateMuddatRow(row.key, { dueDate: value })}
+                        placeholder="2026-09-05"
+                      />
+                    </td>
+                    <td className="num">
+                      <input
+                        aria-label={`Installment ${index + 1} Amount`}
+                        value={row.amount}
+                        onChange={(e) => updateMuddatRow(row.key, { amount: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => removeMuddatRow(row.key)}
+                        disabled={muddatRows.length === 1}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button type="button" onClick={addMuddatRow}>Add Installment</button>
+            <p className={muddatTotal === Number(baqaya) ? 'field-hint' : 'error'}>
+              Schedule total: Rs {muddatTotal.toLocaleString('en-PK')} — Baqaya: Rs {Number(baqaya || 0).toLocaleString('en-PK')}
+            </p>
+          </div>
+        )}
 
         <button className="primary" disabled={saving} onClick={() => void createSale()}>
           Create Sale

@@ -119,7 +119,6 @@ describe('NewSale screen', () => {
     await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
     await userEvent.type(screen.getByLabelText('Advance'), '40000');
     await userEvent.type(screen.getByLabelText('First Due Date'), '2026-09-05');
-    await userEvent.type(screen.getByLabelText('Due Day'), '5');
     await userEvent.type(screen.getByLabelText('Installment Amount'), '8500');
     await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
 
@@ -132,9 +131,31 @@ describe('NewSale screen', () => {
       expect.objectContaining({
         khataNumber: '1042', type: 'installment', motorcycleId: 7, customerId: 11,
         salePrice: 185000, advanceAmount: 40000, openingBaqaya: 145000,
-        firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
+        firstDueDate: '2026-09-05', installmentAmount: 8500, chitReceived: false,
       }),
     );
+  });
+
+  it('sends chitReceived: true when the box is ticked', async () => {
+    const createPerson = vi.fn().mockResolvedValue(11);
+    const createSale = vi.fn().mockResolvedValue({
+      saleId: 5, khataNumber: '1042', advanceReceiptNo: 'R-0001',
+    });
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createPerson, createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.selectOptions(screen.getByLabelText('Chit Received'), 'yes');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => {
+      expect(createSale).toHaveBeenCalledWith(
+        expect.objectContaining({ chitReceived: true }),
+      );
+    });
   });
 
   it('creates a guarantor only when one is named', async () => {
@@ -147,7 +168,6 @@ describe('NewSale screen', () => {
     await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
     await userEvent.type(screen.getByLabelText('Advance'), '40000');
     await userEvent.type(screen.getByLabelText('First Due Date'), '2026-09-05');
-    await userEvent.type(screen.getByLabelText('Due Day'), '5');
     await userEvent.type(screen.getByLabelText('Installment Amount'), '8500');
     await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
 
@@ -269,5 +289,85 @@ describe('NewSale screen', () => {
     expect(await screen.findByText('Choose a motorcycle.')).toBeInTheDocument();
     expect(createPerson).not.toHaveBeenCalled();
     expect(createSale).not.toHaveBeenCalled();
+  });
+
+  it('builds a Muddat schedule row by row and submits it', async () => {
+    const createPerson = vi.fn().mockResolvedValue(11);
+    const createSale = vi.fn().mockResolvedValue({
+      saleId: 5, khataNumber: '1188', advanceReceiptNo: 'R-0001',
+    });
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createPerson, createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'muddat');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Advance'), '55000');
+
+    await userEvent.type(screen.getByLabelText('Installment 1 Due Date'), '2026-09-10');
+    await userEvent.type(screen.getByLabelText('Installment 1 Amount'), '50000');
+    await userEvent.click(screen.getByRole('button', { name: 'Add Installment' }));
+    await userEvent.type(screen.getByLabelText('Installment 2 Due Date'), '2026-11-10');
+    await userEvent.type(screen.getByLabelText('Installment 2 Amount'), '80000');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => {
+      expect(createSale).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'muddat',
+          openingBaqaya: 130000,
+          installments: [
+            { dueDate: '2026-09-10', amount: 50000 },
+            { dueDate: '2026-11-10', amount: 80000 },
+          ],
+        }),
+      );
+    });
+    const payload = createSale.mock.calls[0]![0] as Record<string, unknown>;
+    expect(payload.firstDueDate).toBeUndefined();
+    expect(payload.installmentAmount).toBeUndefined();
+    expect(payload.installmentCount).toBeUndefined();
+  });
+
+  it('blocks submission when the Muddat schedule does not sum to the baqaya', async () => {
+    const createSale = vi.fn();
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'muddat');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.type(screen.getByLabelText('Advance'), '55000');
+    await userEvent.type(screen.getByLabelText('Installment 1 Due Date'), '2026-09-10');
+    await userEvent.type(screen.getByLabelText('Installment 1 Amount'), '50000');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    expect(
+      await screen.findByText('Schedule total (Rs 50,000) must equal the Baqaya Raqam (Rs 130,000).'),
+    ).toBeInTheDocument();
+    expect(createSale).not.toHaveBeenCalled();
+  });
+
+  it('adds and removes Muddat installment rows, never letting the last row be removed', async () => {
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes) });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'muddat');
+
+    expect(screen.getByLabelText('Installment 1 Due Date')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Installment 2 Due Date')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Remove' })[0]).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add Installment' }));
+    expect(screen.getByLabelText('Installment 2 Due Date')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Remove' })[0]).toBeEnabled();
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]);
+    expect(screen.queryByLabelText('Installment 2 Due Date')).not.toBeInTheDocument();
   });
 });
