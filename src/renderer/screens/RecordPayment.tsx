@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { api } from '../ipc';
 import { Money } from '../components/Money';
 import { Field } from '../components/Field';
+import { DateInput } from '../components/DateInput';
 import type { SearchHit } from '../../main/repositories/searchIndex';
 import type { PaymentMethod } from '../../main/domain/types';
 
@@ -25,6 +26,7 @@ export function RecordPayment({
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [notes, setNotes] = useState('');
+  const [paidOn, setPaidOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -51,6 +53,7 @@ export function RecordPayment({
         amount: Number(amount),
         method,
         notes: notes.trim() || null,
+        paidOn,
       });
 
       // The money is saved at this point. A printer failure must not read as
@@ -71,6 +74,7 @@ export function RecordPayment({
       });
       setAmount('');
       setNotes('');
+      setPaidOn(new Date().toISOString().slice(0, 10));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -123,6 +127,9 @@ export function RecordPayment({
               <option value="bank">Bank</option>
               <option value="other">Other</option>
             </select>
+          </Field>
+          <Field label="Date Received" hint="Backdate this if you're logging a payment after the fact.">
+            <DateInput aria-label="Date Received" value={paidOn} onChange={setPaidOn} placeholder="2026-08-24" />
           </Field>
           <Field label="Notes">
             <input aria-label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
