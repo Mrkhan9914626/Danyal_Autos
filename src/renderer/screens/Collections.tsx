@@ -11,7 +11,6 @@ import type { PaymentMethod } from '../../main/domain/types';
 const BUCKET_HEADINGS: { bucket: CollectionBucket; heading: string }[] = [
   { bucket: 'defaulter', heading: 'Defaulters' },
   { bucket: 'overdue', heading: 'Overdue' },
-  { bucket: 'dueSoon', heading: 'Due Soon' },
 ];
 
 type Dialog = 'call' | 'extend' | 'dismiss' | 'pay';
@@ -74,7 +73,9 @@ export function Collections({
     }
   }
 
-  const visible = rows.filter((row) => showDismissed || !row.isDismissed);
+  const visible = rows.filter(
+    (row) => row.bucket !== 'dueSoon' && (showDismissed || !row.isDismissed),
+  );
 
   return (
     <>
@@ -102,56 +103,93 @@ export function Collections({
         const group = visible.filter((row) => row.bucket === bucket);
         if (group.length === 0) return null;
 
+        const bucketLabel = bucket === 'defaulter' ? 'Defaulter' : 'Overdue';
+        const bucketPillClass = bucket === 'defaulter' ? 'pill-overdue' : 'pill-partial';
+
         return (
           <div className="panel" key={bucket}>
             <h3>{heading}</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Khata</th><th>Customer</th><th>Phone</th>
-                  <th className="num">Due Now</th><th className="num">Missed</th>
-                  <th>Next Due</th><th>Last Called</th><th />
-                </tr>
-              </thead>
-              <tbody>
-                {group.map((row) => (
-                  <tr key={row.saleId}>
-                    <td>{row.khataNumber}</td>
-                    <td>
-                      {row.customerName}
-                      {row.hasExtension && <span className="pill pill-due"> Extended</span>}
-                      {row.isDismissed && <span className="field-hint"> dismissed</span>}
-                    </td>
-                    <td>{row.customerPhone}</td>
-                    <td className="num"><Money amount={row.amountDueNow} /></td>
-                    <td className="num">{row.account.missedCount}</td>
-                    <td>{row.nextDueDate}</td>
-                    <td>{row.lastCalledOn ?? '—'}</td>
-                    <td>
-                      <button onClick={() => onOpenAccount(row.saleId)}>Open</button>
-                      <button
-                        onClick={() => {
-                          setPayAmount(String(row.amountDueNow));
-                          setPayDate(today());
-                          setOpen({ saleId: row.saleId, dialog: 'pay' });
-                        }}
-                      >
-                        Record Payment
-                      </button>
-                      <button onClick={() => setOpen({ saleId: row.saleId, dialog: 'call' })}>
-                        Log Call
-                      </button>
-                      <button onClick={() => setOpen({ saleId: row.saleId, dialog: 'extend' })}>
-                        Extend
-                      </button>
-                      <button onClick={() => setOpen({ saleId: row.saleId, dialog: 'dismiss' })}>
-                        Dismiss
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="collection-cards">
+              {group.map((row) => (
+                <div className="collection-card" key={row.saleId}>
+                  <div className="collection-card-header">
+                    <div className="collection-card-labels">
+                      <span className={`pill ${bucketPillClass}`}>{bucketLabel}</span>
+                      <span className="pill pill-due">
+                        {row.saleType === 'muddat' ? 'Muddat' : 'Installment'}
+                      </span>
+                    </div>
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        setPayAmount(String(row.amountDueNow));
+                        setPayDate(today());
+                        setOpen({ saleId: row.saleId, dialog: 'pay' });
+                      }}
+                    >
+                      Record Payment
+                    </button>
+                  </div>
+                  <div className="collection-card-body">
+                    <div>
+                      <div className="field-label">Khata</div>
+                      <div>{row.khataNumber}</div>
+                    </div>
+                    <div>
+                      <div className="field-label">Customer</div>
+                      <div>
+                        {row.customerName}
+                        {row.hasExtension && <span className="pill pill-due"> Extended</span>}
+                        {row.isDismissed && <span className="field-hint"> dismissed</span>}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="field-label">Phone</div>
+                      <div>{row.customerPhone}</div>
+                    </div>
+                    <div>
+                      <div className="field-label">Due Now</div>
+                      <div><Money amount={row.amountDueNow} /></div>
+                    </div>
+                    <div>
+                      <div className="field-label">Missed</div>
+                      <div>{row.account.missedCount}</div>
+                    </div>
+                    <div>
+                      <div className="field-label">Next Due</div>
+                      <div>{row.nextDueDate}</div>
+                    </div>
+                    <div>
+                      <div className="field-label">Last Called</div>
+                      <div>{row.lastCalledOn ?? '—'}</div>
+                    </div>
+                  </div>
+                  <div className="collection-card-actions">
+                    <button className="btn-outline btn-open" onClick={() => onOpenAccount(row.saleId)}>
+                      Open
+                    </button>
+                    <button
+                      className="btn-outline btn-open"
+                      onClick={() => setOpen({ saleId: row.saleId, dialog: 'call' })}
+                    >
+                      Log Call
+                    </button>
+                    <button
+                      className="btn-outline btn-open"
+                      onClick={() => setOpen({ saleId: row.saleId, dialog: 'extend' })}
+                    >
+                      Extend
+                    </button>
+                    <button
+                      className="btn-outline btn-open"
+                      onClick={() => setOpen({ saleId: row.saleId, dialog: 'dismiss' })}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         );
       })}

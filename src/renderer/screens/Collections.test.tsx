@@ -11,6 +11,7 @@ function row(overrides: Record<string, unknown> = {}) {
   return {
     saleId: 1,
     khataNumber: '1042',
+    saleType: 'installment',
     customerName: 'Behind Sahib',
     customerPhone: '0300-1111111',
     bucket: 'defaulter',
@@ -36,6 +37,10 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -51,6 +56,19 @@ describe('Collections screen', () => {
     expect(screen.getByText('0300-1111111')).toBeInTheDocument();
   });
 
+  it('shows the plan type, so installment and muddat accounts can be told apart', async () => {
+    installMockApi({
+      listCollections: vi.fn().mockResolvedValue([
+        row(),
+        row({ saleId: 2, khataNumber: '1043', customerName: 'Muddat Sahib', saleType: 'muddat' }),
+      ]),
+    });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    expect(await screen.findByText('Installment')).toBeInTheDocument();
+    expect(screen.getByText('Muddat')).toBeInTheDocument();
+  });
+
   it('shows what is owed now and how many payments were missed', async () => {
     installMockApi({ listCollections: vi.fn().mockResolvedValue([row()]) });
     render(<Collections onOpenAccount={vi.fn()} />);
@@ -64,14 +82,25 @@ describe('Collections screen', () => {
       listCollections: vi.fn().mockResolvedValue([
         row(),
         row({ saleId: 2, khataNumber: '1043', customerName: 'One Behind', bucket: 'overdue' }),
+      ]),
+    });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    expect(await screen.findByRole('heading', { name: 'Defaulters' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Overdue' })).toBeInTheDocument();
+  });
+
+  it('does not show accounts that are only due soon, not overdue', async () => {
+    installMockApi({
+      listCollections: vi.fn().mockResolvedValue([
         row({ saleId: 3, khataNumber: '1044', customerName: 'Coming Up', bucket: 'dueSoon' }),
       ]),
     });
     render(<Collections onOpenAccount={vi.fn()} />);
 
-    expect(await screen.findByText('Defaulters')).toBeInTheDocument();
-    expect(screen.getByText('Overdue')).toBeInTheDocument();
-    expect(screen.getByText('Due Soon')).toBeInTheDocument();
+    expect(await screen.findByText('Nobody needs chasing today.')).toBeInTheDocument();
+    expect(screen.queryByText('Due Soon')).not.toBeInTheDocument();
+    expect(screen.queryByText('Coming Up')).not.toBeInTheDocument();
   });
 
   it('marks an account that carries an extension', async () => {
@@ -109,6 +138,68 @@ describe('Collections screen', () => {
     render(<Collections onOpenAccount={vi.fn()} />);
 
     expect(await screen.findByText('2026-11-18')).toBeInTheDocument();
+  });
+
+  it('records a payment, prefilled with the amount due now and today\'s date', async () => {
+    const recordPayment = vi.fn().mockResolvedValue({ paymentId: 1, receiptNo: 'R-0001', account: null });
+    installMockApi({ listCollections: vi.fn().mockResolvedValue([row()]), recordPayment });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Record Payment' }));
+    expect(screen.getByLabelText('Payment Amount')).toHaveValue('25000');
+    expect(screen.getByLabelText('Payment Date')).toHaveValue(todayIso());
+
+    await userEvent.selectOptions(screen.getByLabelText('Payment Method'), 'bank');
+    await userEvent.type(screen.getByLabelText('Payment Notes'), 'paid at shop');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Payment' }));
+
+    await waitFor(() => {
+      expect(recordPayment).toHaveBeenCalledWith({
+        saleId: 1, amount: 25000, method: 'bank', notes: 'paid at shop', paidOn: todayIso(),
+      });
+    });
+  });
+
+  it('lets a payment be backdated, and flags it late against the next due date', async () => {
+    const recordPayment = vi.fn().mockResolvedValue({ paymentId: 1, receiptNo: 'R-0001', account: null });
+    installMockApi({
+      listCollections: vi.fn().mockResolvedValue([row({ nextDueDate: '2026-09-05' })]),
+      recordPayment,
+    });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Record Payment' }));
+
+    const dateField = screen.getByLabelText('Payment Date');
+    await userEvent.clear(dateField);
+    await userEvent.type(dateField, '2026-09-10');
+    expect(await screen.findByText(/this payment is late/)).toBeInTheDocument();
+
+    await userEvent.clear(dateField);
+    await userEvent.type(dateField, '2026-09-01');
+    expect(await screen.findByText(/this payment is on time/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save Payment' }));
+
+    await waitFor(() => {
+      expect(recordPayment).toHaveBeenCalledWith(
+        expect.objectContaining({ paidOn: '2026-09-01' }),
+      );
+    });
+  });
+
+  it('shows the error when a payment is rejected, without closing the dialog', async () => {
+    installMockApi({
+      listCollections: vi.fn().mockResolvedValue([row()]),
+      recordPayment: vi.fn().mockRejectedValue(new Error('Amount must be positive')),
+    });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Record Payment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save Payment' }));
+
+    expect(await screen.findByText(/Amount must be positive/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Payment Amount')).toBeInTheDocument();
   });
 
   it('logs a call', async () => {

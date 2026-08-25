@@ -1,5 +1,5 @@
 import type { AccountSummary } from './account';
-import type { IsoDate } from './types';
+import type { IsoDate, SaleType } from './types';
 import { isOnOrBefore } from './dates';
 import { sumRupees } from './money';
 
@@ -8,6 +8,7 @@ export type CollectionBucket = 'defaulter' | 'overdue' | 'dueSoon';
 export interface CollectionCandidate {
   saleId: number;
   khataNumber: string;
+  saleType: Exclude<SaleType, 'cash'>;
   customerName: string;
   customerPhone: string | null;
   account: AccountSummary;

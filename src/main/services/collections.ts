@@ -1,5 +1,5 @@
 import type { Db } from '../db/connection';
-import type { IsoDate } from '../domain/types';
+import type { IsoDate, SaleType } from '../domain/types';
 import { buildCollections, type CollectionRow } from '../domain/collections';
 import { listSales } from '../repositories/sales';
 import { grantExtension } from '../repositories/extensions';
@@ -34,6 +34,7 @@ export function listCollections(
       return {
         saleId: sale.id,
         khataNumber: sale.khataNumber,
+        saleType: sale.type as Exclude<SaleType, 'cash'>,
         customerName: account.customer.name,
         customerPhone: account.customer.phone,
         account,

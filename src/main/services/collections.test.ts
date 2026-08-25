@@ -105,6 +105,36 @@ describe('listCollections', () => {
     setSetting(db, 'defaulter_threshold', '5');
     expect(listCollections(db, TODAY)[0].bucket).toBe('overdue');
   });
+
+  it('reports the sale type, so a muddat account can be told apart from an installment one', () => {
+    expect(listCollections(db, TODAY)[0].saleType).toBe('installment');
+
+    const [bikeId] = addMotorcycleBatch(
+      db,
+      { company: 'Honda', model: 'CD70', costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01' },
+      [{ engineNo: 'ENG-3', chassisNo: 'CHS-3' }],
+      NOW,
+    );
+    const muddatCustomer = createPerson(db, { name: 'Muddat Sahib', phone: '0300-3333333' }, NOW);
+    const { saleId: muddatSaleId } = createSale(
+      db,
+      {
+        khataNumber: '1044', type: 'muddat', motorcycleId: bikeId,
+        customerId: muddatCustomer, salePrice: 185000, advanceAmount: 55000,
+        saleDate: '2026-08-05', method: 'cash',
+        installments: [
+          { dueDate: '2026-09-05', amount: 32500 },
+          { dueDate: '2026-10-05', amount: 32500 },
+          { dueDate: '2026-11-05', amount: 32500 },
+          { dueDate: '2026-12-05', amount: 32500 },
+        ],
+      },
+      NOW,
+    );
+
+    const row = listCollections(db, TODAY).find((r) => r.saleId === muddatSaleId);
+    expect(row?.saleType).toBe('muddat');
+  });
 });
 
 describe('grantInstallmentExtension', () => {

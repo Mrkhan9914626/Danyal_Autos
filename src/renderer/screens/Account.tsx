@@ -104,7 +104,9 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
     <>
       <div className="header-row">
         <h2>Khata {view.sale.khataNumber}</h2>
-        <button onClick={() => void printContract()}>Print Contract</button>
+        <button className="btn-outline btn-open" onClick={() => void printContract()}>
+          Print Contract
+        </button>
       </div>
       {printError && <p className="error">{printError}</p>}
       {error && <p className="error">{error}</p>}
@@ -189,7 +191,9 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                   <td><StatusPill status={row.status} /></td>
                   <td>
                     {row.status !== 'paid' && (
-                      <button onClick={() => setExtending(row.id)}>Extend</button>
+                      <button className="btn-outline btn-open" onClick={() => setExtending(row.id)}>
+                        Extend
+                      </button>
                     )}
                   </td>
                 </tr>

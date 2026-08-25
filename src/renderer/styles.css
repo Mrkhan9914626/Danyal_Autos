@@ -79,6 +79,7 @@ button.primary:disabled { opacity: 0.5; cursor: default; }
 .error { color: var(--overdue); font-size: 13px; margin-top: 8px; }
 .row { display: flex; gap: 14px; }
 .row > * { flex: 1; }
+.stock-filter-actions { flex: 0 0 auto; align-self: end; margin-bottom: 12px; margin-left: auto; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
 .imagedrop {
   border: 2px dashed var(--line); border-radius: 8px; padding: 14px;
@@ -137,6 +138,26 @@ td button { margin-right: 5px; }
 
 .collections-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .collections-header h3 { margin: 0; }
+
+.collection-cards { display: flex; flex-direction: column; gap: 12px; }
+.collection-card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.collection-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.collection-card-labels { display: flex; gap: 8px; }
+.collection-card-body {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px;
+  margin-bottom: 12px;
+}
+.collection-card-body > div { min-width: 0; }
+.collection-card-body > div > div:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collection-card-actions { display: flex; gap: 8px; }
+
+.btn-outline {
+  background: #fff; border: 1.5px solid var(--btn-color, var(--line)); color: var(--btn-color, var(--text));
+  border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background-color .15s, color .15s;
+}
+.btn-outline:hover { background: var(--btn-color, var(--line)); color: #fff; }
+.btn-open { --btn-color: #1b64c4; }
 
 .mode-toggle { display: inline-flex; background: var(--bg); border-radius: 8px; padding: 3px; gap: 2px; }
 .mode-toggle-btn {
