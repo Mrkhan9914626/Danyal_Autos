@@ -11,6 +11,7 @@ const api = {
 
   createPerson: (payload: unknown) => ipcRenderer.invoke('people:create', payload),
   getPerson: (payload: unknown) => ipcRenderer.invoke('people:get', payload),
+  listPeople: () => ipcRenderer.invoke('people:list', {}),
   peopleNeedingImage: () => ipcRenderer.invoke('people:needingImage', {}),
   attachCnicImage: (payload: unknown) => ipcRenderer.invoke('people:attachImage', payload),
   customerHistory: (payload: unknown) => ipcRenderer.invoke('people:history', payload),
@@ -37,7 +38,9 @@ const api = {
   completedSales: () => ipcRenderer.invoke('sales:completed', {}),
 
   printContract: (payload: unknown) => ipcRenderer.invoke('print:contract', payload),
-  getDashboard: (payload: unknown) => ipcRenderer.invoke('dashboard:get', payload ?? {}),
+  getDashboard: () => ipcRenderer.invoke('dashboard:get', {}),
+  getCollectionsChart: (payload: unknown) =>
+    ipcRenderer.invoke('dashboard:getCollectionsChart', payload),
 
   runBackup: () => ipcRenderer.invoke('backup:run', {}),
   backupStatus: () => ipcRenderer.invoke('backup:status', {}),

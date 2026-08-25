@@ -13,6 +13,7 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
     receiveChit: vi.fn().mockResolvedValue(undefined),
     createPerson: vi.fn().mockResolvedValue(1),
     getPerson: vi.fn().mockResolvedValue(null),
+    listPeople: vi.fn().mockResolvedValue([]),
     peopleNeedingImage: vi.fn().mockResolvedValue([]),
     attachCnicImage: vi.fn().mockResolvedValue({ relativePath: 'images/person-1.jpg', bytes: 1024 }),
     customerHistory: vi.fn().mockResolvedValue({
@@ -38,6 +39,7 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
     completedSales: vi.fn().mockResolvedValue([]),
     printContract: vi.fn().mockResolvedValue(undefined),
     getDashboard: vi.fn().mockResolvedValue(null),
+    getCollectionsChart: vi.fn().mockResolvedValue({ bars: [] }),
     runBackup: vi.fn().mockResolvedValue({
       file: 'C:/Drive/db/showroom-2026-08-22T18-40-12.zip',
       name: 'showroom-2026-08-22T18-40-12.zip',

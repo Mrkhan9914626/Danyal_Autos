@@ -10,7 +10,8 @@ import type { CollectionRow } from '../main/domain/collections';
 import type { CallOutcome, CallRow } from '../main/repositories/collectionCalls';
 import type { DayActivity, CompletedSale } from '../main/services/activity';
 import type { CustomerHistory } from '../main/services/customerHistory';
-import type { DashboardView } from '../main/services/dashboard';
+import type { DashboardView, CollectionsChartView } from '../main/services/dashboard';
+import type { ChartMode } from '../main/domain/types';
 import type { BackupStatus } from '../main/services/backup';
 import type { SnapshotResult } from '../main/backup/snapshot';
 
@@ -24,6 +25,7 @@ export interface ShowroomApi {
     cnic?: string | null; notes?: string | null;
   }): Promise<number>;
   getPerson(payload: { personId: number }): Promise<PersonRow | null>;
+  listPeople(): Promise<PersonRow[]>;
   peopleNeedingImage(): Promise<PersonRow[]>;
   attachCnicImage(payload: { personId: number; bytes: Uint8Array }): Promise<{
     relativePath: string; bytes: number;
@@ -35,6 +37,7 @@ export interface ShowroomApi {
 
   recordPayment(payload: {
     saleId: number; amount: number; method: PaymentMethod; notes?: string | null;
+    paidOn?: string;
   }): Promise<RecordPaymentResult>;
   getAccount(payload: { saleId: number }): Promise<AccountView>;
 
@@ -56,7 +59,8 @@ export interface ShowroomApi {
   completedSales(): Promise<CompletedSale[]>;
 
   printContract(payload: { saleId: number }): Promise<void>;
-  getDashboard(payload?: { historyMonths?: number }): Promise<DashboardView>;
+  getDashboard(): Promise<DashboardView>;
+  getCollectionsChart(payload: { mode: ChartMode; anchor: string }): Promise<CollectionsChartView>;
 
   runBackup(): Promise<SnapshotResult>;
   backupStatus(): Promise<BackupStatus>;
