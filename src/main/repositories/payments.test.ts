@@ -11,6 +11,8 @@ import {
   listPaymentsBySale,
   listPaymentsByPerson,
   allocatedByInstallmentId,
+  earliestDueDateByPaymentId,
+  allocationEventsBySale,
   unappliedCredit,
 } from './payments';
 
@@ -173,6 +175,72 @@ describe('payments repository', () => {
       'R-0001',
       'R-0002',
     ]);
+  });
+
+  it('reports the due date of the installment a payment cleared', () => {
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 8500,
+      paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [{ installmentId: installmentIds[0], amount: 8500 }]);
+
+    expect(earliestDueDateByPaymentId(db, saleId)).toEqual({ [paymentId]: '2026-09-05' });
+  });
+
+  it('uses the oldest due date when a payment spans several installments', () => {
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 17000,
+      paidAt: '2026-10-01T14:30:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [
+      { installmentId: installmentIds[0], amount: 8500 },
+      { installmentId: installmentIds[1], amount: 8500 },
+    ]);
+
+    expect(earliestDueDateByPaymentId(db, saleId)[paymentId]).toBe('2026-09-05');
+  });
+
+  it('has no due date for a payment that only became unapplied credit', () => {
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 5000,
+      paidAt: '2026-09-05T14:30:00.000Z', kind: 'advance', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [{ installmentId: null, amount: 5000 }]);
+
+    expect(earliestDueDateByPaymentId(db, saleId)).toEqual({});
+  });
+
+  it('lists allocation events in payment order, for reconstructing when each installment cleared', () => {
+    const first = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 3000,
+      paidAt: '2026-09-05T10:00:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, first, [{ installmentId: installmentIds[0], amount: 3000 }]);
+
+    const second = insertPayment(db, {
+      saleId, receiptNo: 'R-0002', amount: 12000,
+      paidAt: '2026-09-20T10:00:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, second, [
+      { installmentId: installmentIds[0], amount: 5500 },
+      { installmentId: installmentIds[1], amount: 6500 },
+    ]);
+
+    expect(allocationEventsBySale(db, saleId)).toEqual([
+      { installmentId: installmentIds[0], amount: 3000, paidAt: '2026-09-05T10:00:00.000Z' },
+      { installmentId: installmentIds[0], amount: 5500, paidAt: '2026-09-20T10:00:00.000Z' },
+      { installmentId: installmentIds[1], amount: 6500, paidAt: '2026-09-20T10:00:00.000Z' },
+    ]);
+  });
+
+  it('leaves unapplied credit out of the allocation event list', () => {
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 5000,
+      paidAt: '2026-09-05T10:00:00.000Z', kind: 'advance', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [{ installmentId: null, amount: 5000 }]);
+
+    expect(allocationEventsBySale(db, saleId)).toEqual([]);
   });
 
   it('follows a person across every sale they hold', () => {

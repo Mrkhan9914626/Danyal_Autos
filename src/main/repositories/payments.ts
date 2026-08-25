@@ -1,5 +1,5 @@
 import type { Db } from '../db/connection';
-import type { IsoTimestamp, PaymentKind, PaymentMethod } from '../domain/types';
+import type { IsoDate, IsoTimestamp, PaymentKind, PaymentMethod } from '../domain/types';
 import type { AllocationDraft } from '../domain/allocation';
 
 export interface PaymentRow {
@@ -119,6 +119,54 @@ export function allocatedByInstallmentId(db: Db, saleId: number): Record<number,
     totals[row.installmentId] = row.total;
   }
   return totals;
+}
+
+/**
+ * The due date of the oldest installment each payment was applied against —
+ * what "on time or late" is judged against. Payments that only cover
+ * unapplied credit (advance, opening balance) have no entry here.
+ */
+export function earliestDueDateByPaymentId(db: Db, saleId: number): Record<number, IsoDate> {
+  const rows = db
+    .prepare(
+      `SELECT a.payment_id AS paymentId, MIN(i.due_date) AS dueDate
+       FROM allocations a
+       JOIN installments i ON i.id = a.installment_id
+       JOIN payments p ON p.id = a.payment_id
+       WHERE p.sale_id = ? AND a.installment_id IS NOT NULL
+       GROUP BY a.payment_id`,
+    )
+    .all(saleId) as { paymentId: number; dueDate: string }[];
+
+  const dueDates: Record<number, IsoDate> = {};
+  for (const row of rows) {
+    dueDates[row.paymentId] = row.dueDate;
+  }
+  return dueDates;
+}
+
+export interface AllocationEvent {
+  installmentId: number;
+  amount: number;
+  paidAt: IsoTimestamp;
+}
+
+/**
+ * Every installment allocation on this sale, in the order the money actually
+ * arrived. Lets a caller replay, for each installment, the running total it
+ * had received as of any past date -- rather than only its current total.
+ */
+export function allocationEventsBySale(db: Db, saleId: number): AllocationEvent[] {
+  const rows = db
+    .prepare(
+      `SELECT a.installment_id AS installmentId, a.amount AS amount, p.paid_at AS paidAt
+       FROM allocations a
+       JOIN payments p ON p.id = a.payment_id
+       WHERE p.sale_id = ? AND a.installment_id IS NOT NULL
+       ORDER BY p.paid_at, p.id, a.id`,
+    )
+    .all(saleId) as AllocationEvent[];
+  return rows;
 }
 
 /** Allocations with a null installment are money not yet applied to any row. */

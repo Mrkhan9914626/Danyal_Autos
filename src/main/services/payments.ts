@@ -1,5 +1,5 @@
 import type { Db } from '../db/connection';
-import type { IsoDate, IsoTimestamp, PaymentMethod } from '../domain/types';
+import type { IsoDate, IsoTimestamp, PaymentMethod, PaymentTiming } from '../domain/types';
 import { allocatePayment, type AllocationTarget } from '../domain/allocation';
 import { deriveAccount, type AccountSummary } from '../domain/account';
 import { findSaleById, type SaleRow } from '../repositories/sales';
@@ -9,6 +9,7 @@ import {
   insertAllocations,
   listPaymentsBySale,
   allocatedByInstallmentId,
+  earliestDueDateByPaymentId,
   unappliedCredit,
   type PaymentRow,
 } from '../repositories/payments';
@@ -26,12 +27,28 @@ export interface RecordPaymentInput {
   notes?: string | null;
 }
 
+export interface PaymentView extends PaymentRow {
+  /** Due date of the oldest installment this payment paid down; null for advance/opening-balance money. */
+  dueDate: IsoDate | null;
+  /** Whether the payment landed on or before that due date; null when there is no due date to judge it against. */
+  timing: PaymentTiming | null;
+}
+
 export interface AccountView extends AccountSummary {
   sale: SaleRow;
   motorcycle: MotorcycleRow;
   customer: PersonRow;
   guarantor: PersonRow | null;
-  payments: PaymentRow[];
+  payments: PaymentView[];
+}
+
+function withTiming(payment: PaymentRow, dueDate: IsoDate | undefined): PaymentView {
+  const resolvedDueDate = dueDate ?? null;
+  return {
+    ...payment,
+    dueDate: resolvedDueDate,
+    timing: resolvedDueDate === null ? null : payment.paidAt.slice(0, 10) <= resolvedDueDate ? 'on_time' : 'late',
+  };
 }
 
 export interface RecordPaymentResult {
@@ -61,13 +78,15 @@ export function getAccount(db: Db, saleId: number, today: IsoDate): AccountView 
     defaulterThreshold: Number(getSetting(db, 'defaulter_threshold')),
   });
 
+  const dueDates = earliestDueDateByPaymentId(db, saleId);
+
   return {
     ...summary,
     sale,
     motorcycle: findMotorcycleById(db, sale.motorcycleId)!,
     customer: findPersonById(db, sale.customerId)!,
     guarantor: sale.guarantorId ? findPersonById(db, sale.guarantorId) : null,
-    payments: listPaymentsBySale(db, saleId),
+    payments: listPaymentsBySale(db, saleId).map((payment) => withTiming(payment, dueDates[payment.id])),
   };
 }
 

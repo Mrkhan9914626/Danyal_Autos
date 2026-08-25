@@ -205,6 +205,59 @@ describe('getAccount', () => {
   });
 });
 
+describe('getAccount payment timing', () => {
+  it('marks the advance as having no due date to judge, since it clears no installment', () => {
+    const account = getAccount(db, saleId, TODAY);
+
+    expect(account.payments[0].kind).toBe('advance');
+    expect(account.payments[0].dueDate).toBeNull();
+    expect(account.payments[0].timing).toBeNull();
+  });
+
+  it('marks a payment made on the due date as on time', () => {
+    recordPayment(
+      db,
+      { saleId, amount: 8500, method: 'cash', paidAt: '2026-09-05T14:30:00.000Z' },
+      TODAY,
+    );
+
+    const account = getAccount(db, saleId, TODAY);
+    const payment = account.payments.find((p) => p.kind === 'installment')!;
+
+    expect(payment.dueDate).toBe('2026-09-05');
+    expect(payment.timing).toBe('on_time');
+  });
+
+  it('marks a payment made after the due date as late', () => {
+    recordPayment(
+      db,
+      { saleId, amount: 8500, method: 'cash', paidAt: '2026-09-10T14:30:00.000Z' },
+      TODAY,
+    );
+
+    const account = getAccount(db, saleId, TODAY);
+    const payment = account.payments.find((p) => p.kind === 'installment')!;
+
+    expect(payment.dueDate).toBe('2026-09-05');
+    expect(payment.timing).toBe('late');
+  });
+
+  it('judges a payment spanning several installments against the oldest one', () => {
+    // Clears installment 1 (due 5 Sep) and part of installment 2 (due 5 Oct); paid 20 Sep.
+    recordPayment(
+      db,
+      { saleId, amount: 12000, method: 'cash', paidAt: '2026-09-20T10:00:00.000Z' },
+      TODAY,
+    );
+
+    const account = getAccount(db, saleId, TODAY);
+    const payment = account.payments.find((p) => p.kind === 'installment')!;
+
+    expect(payment.dueDate).toBe('2026-09-05');
+    expect(payment.timing).toBe('late');
+  });
+});
+
 describe('getAccount with extensions', () => {
   it('uses the extended date as the effective due date', () => {
     const [first] = listInstallmentsBySale(db, saleId);

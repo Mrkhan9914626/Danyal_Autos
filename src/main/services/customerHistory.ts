@@ -2,9 +2,11 @@ import type { Db } from '../db/connection';
 import type { IsoDate, SaleType } from '../domain/types';
 import { sumRupees } from '../domain/money';
 import { listSales } from '../repositories/sales';
-import { listPaymentsByPerson } from '../repositories/payments';
+import { listPaymentsByPerson, allocationEventsBySale } from '../repositories/payments';
 import { findPersonById } from '../repositories/people';
 import { listExtensionsBySale } from '../repositories/extensions';
+import { getSetting } from '../repositories/settings';
+import { clearedOnByInstallment, wasEverDefaulter, lateInstallmentCount } from '../domain/defaulterHistory';
 import { getAccount } from './payments';
 
 export interface PriorContract {
@@ -17,11 +19,10 @@ export interface PriorContract {
   outstanding: number;
   isComplete: boolean;
   /**
-   * Count of installments *currently* overdue, derived from live status. Once
-   * a contract is fully paid every installment reaches 'paid' and this drops
-   * to 0 regardless of how late the customer actually was along the way.
-   * Reconstructing real historical lateness from payment timing is deferred
-   * to a future phase.
+   * Count of installments that were ever overdue -- unpaid past their due
+   * date as of today, or eventually paid after it. Reconstructed from the
+   * allocation timeline, so it stays put once a contract settles instead of
+   * dropping to 0 the moment nothing is left overdue.
    */
   latePaymentCount: number;
   extensionCount: number;
@@ -51,18 +52,27 @@ export function getCustomerHistory(
     throw new Error(`Person ${personId} not found`);
   }
 
+  const defaulterThreshold = Number(getSetting(db, 'defaulter_threshold'));
   const contracts: PriorContract[] = [];
   let everDefaulted = false;
 
   for (const sale of listSales(db)) {
     if (sale.customerId !== personId) continue;
 
-    // isDefaulter (and therefore everDefaulted) reflects *current* derived
-    // status only -- a contract that is now fully settled will never trip
-    // this, even if the customer was chronically late before paying it off.
-    // Full historical reconstruction from payment timing is a future phase.
     const account = getAccount(db, sale.id, today);
-    if (account.isDefaulter) {
+
+    // Reconstructed from the actual allocation timeline rather than read off
+    // today's status, so a contract that later settles stays flagged if it
+    // was ever behind by `defaulterThreshold` installments at once.
+    const installmentAmounts: Record<number, number> = {};
+    for (const installment of account.installments) {
+      installmentAmounts[installment.id] = installment.amount;
+    }
+    const clearedOn = clearedOnByInstallment(
+      allocationEventsBySale(db, sale.id),
+      installmentAmounts,
+    );
+    if (wasEverDefaulter(account.installments, clearedOn, today, defaulterThreshold)) {
       everDefaulted = true;
     }
 
@@ -75,7 +85,7 @@ export function getCustomerHistory(
       salePrice: sale.salePrice,
       outstanding: account.outstanding,
       isComplete: account.isComplete,
-      latePaymentCount: account.installments.filter((i) => i.status === 'overdue').length,
+      latePaymentCount: lateInstallmentCount(account.installments, clearedOn, today),
       extensionCount: listExtensionsBySale(db, sale.id).length,
     });
   }

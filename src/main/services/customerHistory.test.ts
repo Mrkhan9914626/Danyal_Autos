@@ -118,7 +118,20 @@ describe('getCustomerHistory', () => {
     expect(contract.latePaymentCount).toBe(2);
   });
 
-  it('flags a person who has ever been a defaulter', () => {
+  it('keeps the late-payment count once the contract is settled, instead of dropping to 0', () => {
+    const saleId = firstSale();
+    // Nothing paid until well after every installment fell overdue, then the
+    // whole balance clears in one go.
+    recordPayment(
+      db, { saleId, amount: 25000, method: 'cash', paidAt: '2026-11-20T10:00:00.000Z' }, '2026-11-20',
+    );
+
+    const contract = getCustomerHistory(db, customerId, '2026-11-21').contracts[0];
+    expect(contract.isComplete).toBe(true);
+    expect(contract.latePaymentCount).toBe(3);
+  });
+
+  it('flags a person currently behind on enough installments to count as a defaulter', () => {
     firstSale();
     expect(getCustomerHistory(db, customerId, '2026-11-20').everDefaulted).toBe(true);
   });
@@ -130,6 +143,19 @@ describe('getCustomerHistory', () => {
     );
 
     expect(getCustomerHistory(db, customerId, '2026-11-20').everDefaulted).toBe(false);
+  });
+
+  it('keeps flagging a person as a defaulter after they finally settle up', () => {
+    const saleId = firstSale();
+    // Every installment sits overdue together for months before the customer
+    // finally clears the whole balance in one payment.
+    recordPayment(
+      db, { saleId, amount: 25000, method: 'cash', paidAt: '2027-03-01T10:00:00.000Z' }, '2027-03-01',
+    );
+
+    const history = getCustomerHistory(db, customerId, '2027-03-02');
+    expect(history.contracts[0].isComplete).toBe(true);
+    expect(history.everDefaulted).toBe(true);
   });
 
   it('returns an empty history for someone who has never bought', () => {
