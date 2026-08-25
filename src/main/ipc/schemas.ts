@@ -74,12 +74,10 @@ export const createSaleSchema = z.object({
   chitReceived: z.boolean().optional(),
   installmentAmount: positiveRupees.optional(),
   installmentCount: z.number().int().positive().optional(),
-});
-
-export const editInstallmentSchema = z.object({
-  installmentId: z.number().int().positive(),
-  dueDate: isoDate,
-  amount: positiveRupees,
+  installments: z
+    .array(z.object({ dueDate: isoDate, amount: positiveRupees }))
+    .min(1)
+    .optional(),
 });
 
 export const recordPaymentSchema = z.object({
