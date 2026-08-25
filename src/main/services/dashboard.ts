@@ -1,11 +1,11 @@
 import type { Db } from '../db/connection';
-import type { IsoDate } from '../domain/types';
+import type { ChartMode, IsoDate } from '../domain/types';
 import {
+  computeCollectionsChart,
   computeDashboard,
-  computeMonthlyHistory,
   type ActiveSaleInput,
+  type ChartBar,
   type DashboardFigures,
-  type MonthTotals,
   type PaymentInput,
 } from '../domain/dashboard';
 import { listSales } from '../repositories/sales';
@@ -14,7 +14,10 @@ import { getAccount } from './payments';
 
 export interface DashboardView extends DashboardFigures {
   activeSaleCount: number;
-  history: MonthTotals[];
+}
+
+export interface CollectionsChartView {
+  bars: ChartBar[];
 }
 
 /**
@@ -22,7 +25,7 @@ export interface DashboardView extends DashboardFigures {
  * outstanding balance, so they are excluded from profit and capital — but
  * their advance is still income, because the money genuinely arrived.
  */
-export function getDashboard(db: Db, today: IsoDate, historyMonths = 12): DashboardView {
+export function getDashboard(db: Db, today: IsoDate): DashboardView {
   const activeSales: ActiveSaleInput[] = [];
 
   for (const sale of listSales(db)) {
@@ -43,6 +46,10 @@ export function getDashboard(db: Db, today: IsoDate, historyMonths = 12): Dashbo
   return {
     ...computeDashboard(activeSales, paymentInputs, today),
     activeSaleCount: activeSales.length,
-    history: computeMonthlyHistory(paymentInputs, historyMonths, today),
   };
+}
+
+/** Backs the Dashboard's single Collections chart panel — Week / Month / Year, one anchor date. */
+export function getCollectionsChart(db: Db, mode: ChartMode, anchor: IsoDate): CollectionsChartView {
+  return { bars: computeCollectionsChart(listAllPayments(db), mode, anchor) };
 }

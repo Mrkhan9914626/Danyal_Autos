@@ -7,7 +7,7 @@ import { createPerson } from './people';
 import { addMotorcycleBatch } from './stock';
 import { createSale } from './sales';
 import { recordPayment } from './payments';
-import { getDashboard } from './dashboard';
+import { getDashboard, getCollectionsChart } from './dashboard';
 
 const TODAY = '2026-09-15';
 let db: Db;
@@ -130,26 +130,6 @@ describe('getDashboard', () => {
     expect(getDashboard(db, TODAY).month.total).toBe(13500);
   });
 
-  it('gives a breakdown covering every day of the month', () => {
-    expect(getDashboard(db, TODAY).dailyBreakdown).toHaveLength(30);
-  });
-
-  it('returns twelve months of history by default', () => {
-    const history = getDashboard(db, TODAY).history;
-    expect(history).toHaveLength(12);
-    expect(history.at(-1)!.month).toBe('2026-09');
-  });
-
-  it('shows the advance in the month it was taken', () => {
-    const august = getDashboard(db, TODAY).history.find((m) => m.month === '2026-08')!;
-    expect(august.advance).toBe(160000);
-    expect(august.total).toBe(160000);
-  });
-
-  it('honours a custom history length', () => {
-    expect(getDashboard(db, TODAY, 3).history).toHaveLength(3);
-  });
-
   it('excludes an imported opening balance from every income figure', () => {
     insertPayment(db, {
       saleId: installmentSaleId,
@@ -163,7 +143,6 @@ describe('getDashboard', () => {
     const view = getDashboard(db, TODAY);
     expect(view.today.total).toBe(0);
     expect(view.month.total).toBe(0);
-    expect(view.dailyBreakdown.find((d) => d.date === TODAY)!.total).toBe(0);
   });
 
   it('reports zeroes on an empty database', () => {
@@ -176,6 +155,44 @@ describe('getDashboard', () => {
     expect(view.capitalTiedUp).toBe(0);
     expect(view.today.total).toBe(0);
     expect(view.activeSaleCount).toBe(0);
-    expect(view.dailyBreakdown).toHaveLength(30);
+  });
+});
+
+describe('getCollectionsChart', () => {
+  it('returns one bar per day in Month mode', () => {
+    expect(getCollectionsChart(db, 'month', TODAY).bars).toHaveLength(30);
+  });
+
+  it('returns seven bars in Week mode', () => {
+    expect(getCollectionsChart(db, 'week', TODAY).bars).toHaveLength(7);
+  });
+
+  it('returns twelve bars in Year mode', () => {
+    expect(getCollectionsChart(db, 'year', TODAY).bars).toHaveLength(12);
+  });
+
+  it('totals a real payment into the right Month-mode bar', () => {
+    recordPayment(
+      db,
+      { saleId: installmentSaleId, amount: 8500, method: 'cash', paidAt: '2026-09-15T10:00:00.000Z' },
+      TODAY,
+    );
+
+    const bars = getCollectionsChart(db, 'month', TODAY).bars;
+    expect(bars.find((b) => b.key === '2026-09-15')!.value).toBe(8500);
+  });
+
+  it("totals August's advance into the right Year-mode bar", () => {
+    const bars = getCollectionsChart(db, 'year', TODAY).bars;
+    expect(bars.find((b) => b.key === '2026-08')!.value).toBe(160000);
+  });
+
+  it('reports zero bars on an empty database', () => {
+    const empty = openInMemoryDatabase();
+    runMigrations(empty);
+    seedDefaultSettings(empty);
+
+    const bars = getCollectionsChart(empty, 'month', TODAY).bars;
+    expect(bars.every((b) => b.value === 0)).toBe(true);
   });
 });
