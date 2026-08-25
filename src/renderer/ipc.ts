@@ -4,8 +4,7 @@ import type { SearchHit } from '../main/repositories/searchIndex';
 import type { AccountView, RecordPaymentResult } from '../main/services/payments';
 import type { CreateSaleInput, CreateSaleResult } from '../main/services/sales';
 import type { SharedDetails, StockUnit } from '../main/services/stock';
-import type { ChitStatus, ImportKind, PaymentMethod, StockStatus } from '../main/domain/types';
-import type { ImportReport } from '../main/services/import';
+import type { ChitStatus, PaymentMethod, StockStatus } from '../main/domain/types';
 import type { CollectionRow } from '../main/domain/collections';
 import type { CallOutcome, CallRow } from '../main/repositories/collectionCalls';
 import type { DayActivity, CompletedSale } from '../main/services/activity';
@@ -64,8 +63,6 @@ export interface ShowroomApi {
   runBackup(): Promise<SnapshotResult>;
   backupStatus(): Promise<BackupStatus>;
   restoreBackup(payload: { snapshotFile: string }): Promise<{ restoredFrom: string }>;
-
-  importCsv(payload: { kind: ImportKind; text: string }): Promise<ImportReport>;
 }
 
 declare global {

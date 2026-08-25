@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { api } from '../ipc';
 import { Field } from '../components/Field';
 import type { BackupStatus } from '../../main/services/backup';
-import type { ImportKind } from '../../main/domain/types';
 
 const EDITABLE = [
   { key: 'showroom_name', label: 'Showroom Name' },
@@ -24,10 +23,6 @@ export function Settings(): JSX.Element {
   const [backupError, setBackupError] = useState<string | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
-  const [importKind, setImportKind] = useState<ImportKind>('motorcycles');
-  const [csvText, setCsvText] = useState('');
-  const [importMessage, setImportMessage] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
 
   useEffect(() => {
     api.getSettings().then(setValues).catch((err) => {
@@ -79,18 +74,6 @@ export function Settings(): JSX.Element {
       // further to update here before this renderer is gone.
     } catch (err) {
       setRestoreError(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function runImport(): Promise<void> {
-    setImportError(null);
-    setImportMessage(null);
-    try {
-      const report = await api.importCsv({ kind: importKind, text: csvText });
-      setImportMessage(`Imported ${report.imported} rows.`);
-      setCsvText('');
-    } catch (err) {
-      setImportError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -203,54 +186,6 @@ export function Settings(): JSX.Element {
               Cancel
             </button>
             {restoreError && <p className="error">{restoreError}</p>}
-          </>
-        )}
-      </div>
-
-      <div className="panel">
-        <h3>Import Existing Records</h3>
-        <p className="field-hint">
-          Import motorcycles first, then people, then sales — a sale is matched to its motorcycle
-          by engine number and to its people by CNIC, so those must already exist.
-        </p>
-        <p className="field-hint">
-          For a customer already part way through a contract, put the total already collected in an
-          <code> already_paid </code> column. It is recorded against the account but never counted
-          as income.
-        </p>
-
-        <div className="row">
-          <Field label="Import Type">
-            <select
-              aria-label="Import Type"
-              value={importKind}
-              onChange={(e) => setImportKind(e.target.value as ImportKind)}
-            >
-              <option value="motorcycles">Motorcycles</option>
-              <option value="people">People</option>
-              <option value="sales">Sales</option>
-            </select>
-          </Field>
-        </div>
-
-        <Field label="CSV Contents" hint="Paste the file contents, including the header row.">
-          <textarea
-            aria-label="CSV Contents"
-            rows={8}
-            value={csvText}
-            onChange={(e) => setCsvText(e.target.value)}
-          />
-        </Field>
-
-        <button className="primary" disabled={!csvText.trim()} onClick={() => void runImport()}>
-          Import
-        </button>
-
-        {importMessage && <p className="field-hint">{importMessage}</p>}
-        {importError && (
-          <>
-            <p className="error">{importError}</p>
-            <p className="field-hint">Nothing was imported — fix that row and try the whole file again.</p>
           </>
         )}
       </div>

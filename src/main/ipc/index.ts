@@ -31,7 +31,6 @@ import {
 import { getDayActivity, listCompletedSales } from '../services/activity';
 import { getCustomerHistory } from '../services/customerHistory';
 import { runBackup, getBackupStatus, performRestore } from '../services/backup';
-import { importMotorcyclesCsv, importPeopleCsv, importSalesCsv } from '../services/import';
 
 export interface IpcContext {
   db: Db;
@@ -194,12 +193,5 @@ export function registerIpcHandlers(context: IpcContext): void {
     app.relaunch();
     app.exit(0);
     return result;
-  });
-
-  handle('import:csv', schemas.importCsvSchema, ({ kind, text }) => {
-    const now = nowTimestamp();
-    if (kind === 'motorcycles') return importMotorcyclesCsv(db, text, now);
-    if (kind === 'people') return importPeopleCsv(db, text, now);
-    return importSalesCsv(db, text, now);
   });
 }
