@@ -6,16 +6,42 @@ import {
   findPersonById,
   findPersonByCnic,
   updatePersonImagePath,
+  listPeople,
   listPeopleMissingCnicImage,
 } from './people';
+import { insertMotorcycle } from './motorcycles';
+import { insertSale } from './sales';
 
 const NOW = '2026-08-22T10:00:00.000Z';
 let db: Db;
+let nextEngine = 0;
 
 beforeEach(() => {
   db = openInMemoryDatabase();
   runMigrations(db);
+  nextEngine = 0;
 });
+
+/** Attaches a person to a fresh sale, as customer and optionally guarantor. */
+function sale(customerId: number, guarantorId: number | null = null): number {
+  nextEngine += 1;
+  const motorcycleId = insertMotorcycle(
+    db,
+    {
+      company: 'Honda', model: 'CD70', engineNo: `ENG-${nextEngine}`, chassisNo: `CHS-${nextEngine}`,
+      costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+    },
+    NOW,
+  );
+  return insertSale(
+    db,
+    {
+      khataNumber: `K-${nextEngine}`, type: 'cash', motorcycleId, customerId, guarantorId,
+      salePrice: 185000, advanceAmount: 185000, openingBaqaya: 0, saleDate: '2026-08-05',
+    },
+    NOW,
+  );
+}
 
 describe('people repository', () => {
   it('inserts and reads back a person', () => {
@@ -56,6 +82,39 @@ describe('people repository', () => {
     updatePersonImagePath(db, id, 'images/person-1.jpg');
 
     expect(findPersonById(db, id)!.cnicFrontPath).toBe('images/person-1.jpg');
+  });
+
+  it('lists people who are on a sale, alphabetically by name', () => {
+    const zara = insertPerson(db, { name: 'Zara Sahib' }, NOW);
+    const ali = insertPerson(db, { name: 'Ali Raza' }, NOW);
+    const bilal = insertPerson(db, { name: 'Bilal Khan' }, NOW);
+    sale(zara);
+    sale(ali);
+    sale(bilal);
+
+    expect(listPeople(db).map((p) => p.name)).toEqual(['Ali Raza', 'Bilal Khan', 'Zara Sahib']);
+  });
+
+  it('returns an empty list when nobody has a sale yet', () => {
+    insertPerson(db, { name: 'Nobody Sahib' }, NOW);
+    expect(listPeople(db)).toEqual([]);
+  });
+
+  it('excludes a person created for a sale that was never actually completed', () => {
+    // Mirrors what happens when createPerson succeeds but createSale then fails.
+    insertPerson(db, { name: 'Orphaned Attempt' }, NOW);
+    const real = insertPerson(db, { name: 'Real Customer' }, NOW);
+    sale(real);
+
+    expect(listPeople(db).map((p) => p.name)).toEqual(['Real Customer']);
+  });
+
+  it('excludes a guarantor who has never been a customer themselves', () => {
+    const customer = insertPerson(db, { name: 'Ali Raza' }, NOW);
+    const guarantor = insertPerson(db, { name: 'Guarantor Sahib' }, NOW);
+    sale(customer, guarantor);
+
+    expect(listPeople(db).map((p) => p.name)).toEqual(['Ali Raza']);
   });
 
   it('lists only people with no CNIC image', () => {

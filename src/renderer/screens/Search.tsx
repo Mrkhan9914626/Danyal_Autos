@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../ipc';
 import { Field } from '../components/Field';
 import type { SearchHit } from '../../main/repositories/searchIndex';
+import type { PersonRow } from '../../main/repositories/people';
 
 const ENTITY_LABELS: Record<SearchHit['entity'], string> = {
   person: 'Customer',
@@ -13,12 +14,15 @@ const ENTITY_LABELS: Record<SearchHit['entity'], string> = {
 
 export function Search({
   onOpenAccount,
+  onOpenCustomer,
 }: {
   onOpenAccount: (saleId: number) => void;
+  onOpenCustomer: (personId: number) => void;
 }): JSX.Element {
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searched, setSearched] = useState(false);
+  const [customers, setCustomers] = useState<PersonRow[]>([]);
 
   useEffect(() => {
     if (!query.trim()) {
@@ -32,36 +36,59 @@ export function Search({
     });
   }, [query]);
 
+  useEffect(() => {
+    void api.listPeople().then(setCustomers);
+  }, []);
+
   return (
     <>
-      <h2>Search</h2>
+      <h2>Customers</h2>
 
       <div className="panel">
         <Field
           label="Search"
           hint="Customer name, CNIC, phone, engine number, chassis number, khata number or receipt number."
         >
-          <input aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input
+            className="search-bar"
+            aria-label="Search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </Field>
       </div>
 
+      {searched && (
+        <div className="panel">
+          {hits.map((hit) => (
+            <button
+              key={`${hit.entity}-${hit.entityId}`}
+              className="hit"
+              disabled={hit.saleId === null}
+              onClick={() => hit.saleId !== null && onOpenAccount(hit.saleId)}
+            >
+              <span className="field-hint">{ENTITY_LABELS[hit.entity]}</span>
+              <div>{hit.label}</div>
+            </button>
+          ))}
+
+          {hits.length === 0 && <p className="empty">Nothing found for that search.</p>}
+        </div>
+      )}
+
       <div className="panel">
-        {hits.map((hit) => (
-          <button
-            key={`${hit.entity}-${hit.entityId}`}
-            className="hit"
-            disabled={hit.saleId === null}
-            onClick={() => hit.saleId !== null && onOpenAccount(hit.saleId)}
-          >
-            <span className="field-hint">{ENTITY_LABELS[hit.entity]}</span>
-            <div>{hit.label}</div>
+        <h3>All Customers</h3>
+        {customers.map((person) => (
+          <button key={person.id} className="hit" onClick={() => onOpenCustomer(person.id)}>
+            <div>{person.name}</div>
+            {(person.cnic ?? person.phone) && (
+              <span className="field-hint">
+                {[person.cnic, person.phone].filter(Boolean).join(' — ')}
+              </span>
+            )}
           </button>
         ))}
-
-        {searched && hits.length === 0 && (
-          <p className="empty">Nothing found for that search.</p>
-        )}
-        {!searched && <p className="empty">Start typing to search.</p>}
+        {customers.length === 0 && <p className="empty">No customers yet.</p>}
       </div>
     </>
   );

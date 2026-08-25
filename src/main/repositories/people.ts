@@ -75,6 +75,22 @@ export function updatePersonImagePath(db: Db, id: number, relativePath: string):
   db.prepare('UPDATE people SET cnic_front_path = ? WHERE id = ?').run(relativePath, id);
 }
 
+/**
+ * People who have bought something themselves. Excludes pure guarantors, and
+ * excludes rows left behind when a sale is created for a person and the sale
+ * itself then fails validation — the person was inserted, but never attached.
+ */
+export function listPeople(db: Db): PersonRow[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM people
+       WHERE id IN (SELECT customer_id FROM sales)
+       ORDER BY name`,
+    )
+    .all() as RawPerson[];
+  return rows.map(toPerson);
+}
+
 export function listPeopleMissingCnicImage(db: Db): PersonRow[] {
   const rows = db
     .prepare('SELECT * FROM people WHERE cnic_front_path IS NULL ORDER BY name')

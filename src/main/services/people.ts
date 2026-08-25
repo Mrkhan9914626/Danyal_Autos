@@ -4,6 +4,7 @@ import {
   insertPerson,
   findPersonById,
   updatePersonImagePath,
+  listPeople,
   listPeopleMissingCnicImage,
   type NewPerson,
   type PersonRow,
@@ -30,6 +31,10 @@ export function attachCnicImage(db: Db, personId: number, relativePath: string):
 
 export function getPerson(db: Db, id: number): PersonRow | null {
   return findPersonById(db, id);
+}
+
+export function listAllPeople(db: Db): PersonRow[] {
+  return listPeople(db);
 }
 
 export function listPeopleNeedingCnicImage(db: Db): PersonRow[] {
