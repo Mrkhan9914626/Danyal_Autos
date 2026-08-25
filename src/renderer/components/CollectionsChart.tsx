@@ -17,6 +17,9 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
+const FULL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MONTH_KEY = /^(\d{4})-(\d{2})$/;
+
 function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -25,16 +28,29 @@ function today(): string {
  * The renderer never imports runtime code from `main/domain` — only types —
  * since main-process code isn't meant to ship in the renderer bundle. These
  * mirror `addDays` / `addMonthsClamped` / `mondayOnOrBefore` in
- * `main/domain/dates.ts`.
+ * `main/domain/dates.ts`. Regex capture groups (not `split('-').map(Number)`)
+ * so every field is a plain `number`, not `number | undefined`, under this
+ * project's `noUncheckedIndexedAccess`.
  */
+function parseDate(date: string): { y: number; m: number; d: number } {
+  const match = FULL_DATE.exec(date)!;
+  return { y: Number(match[1]), m: Number(match[2]), d: Number(match[3]) };
+}
+
+/** For a `"YYYY-MM"` year-mode bar key. */
+function parseMonthKey(key: string): { y: number; m: number } {
+  const match = MONTH_KEY.exec(key)!;
+  return { y: Number(match[1]), m: Number(match[2]) };
+}
+
 function addDaysLocal(date: string, days: number): string {
-  const [y, m, d] = date.split('-').map(Number);
+  const { y, m, d } = parseDate(date);
   const shifted = new Date(Date.UTC(y, m - 1, d) + days * 86_400_000);
   return shifted.toISOString().slice(0, 10);
 }
 
 function addMonthsLocal(date: string, months: number): string {
-  const [y, m, d] = date.split('-').map(Number);
+  const { y, m, d } = parseDate(date);
   const zeroBased = m - 1 + months;
   const targetYear = y + Math.floor(zeroBased / 12);
   const targetMonth = ((zeroBased % 12) + 12) % 12;
@@ -44,7 +60,7 @@ function addMonthsLocal(date: string, months: number): string {
 }
 
 function mondayOnOrBeforeLocal(date: string): string {
-  const [y, m, d] = date.split('-').map(Number);
+  const { y, m, d } = parseDate(date);
   const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return addDaysLocal(date, -((dayOfWeek + 6) % 7));
 }
@@ -68,41 +84,41 @@ function isHighlighted(mode: ChartMode, key: string, todayIso: string): boolean 
 
 /** "Mar 9, 2026" — used for the Week-mode period label, where both ends need the year. */
 function periodDateLabel(date: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return `${MONTH_LABELS[m - 1]} ${d}, ${y}`;
+  const { y, m, d } = parseDate(date);
+  return `${MONTH_LABELS[m - 1]!} ${d}, ${y}`;
 }
 
 /** "Mon, Mar 9" — used in bar tooltips, where the weekday matters more than the year. */
 function tooltipDateLabel(date: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  const weekday = WEEKDAY_NAMES[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-  return `${weekday}, ${MONTH_LABELS[m - 1]} ${d}`;
+  const { y, m, d } = parseDate(date);
+  const weekday = WEEKDAY_NAMES[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]!;
+  return `${weekday}, ${MONTH_LABELS[m - 1]!} ${d}`;
 }
 
 function periodLabel(mode: ChartMode, bars: ChartBarData[], anchor: string): string {
   if (mode === 'week' && bars.length === 7) {
-    return `${periodDateLabel(bars[0].key)} – ${periodDateLabel(bars[6].key)}`;
+    return `${periodDateLabel(bars[0]!.key)} – ${periodDateLabel(bars[6]!.key)}`;
   }
   if (mode === 'month') {
-    const [y, m] = anchor.split('-').map(Number);
-    return `${MONTH_NAMES[m - 1]} ${y}`;
+    const { y, m } = parseDate(anchor);
+    return `${MONTH_NAMES[m - 1]!} ${y}`;
   }
   return anchor.slice(0, 4);
 }
 
 function barLabel(mode: ChartMode, key: string, index: number): string {
-  if (mode === 'week') return WEEKDAY_LABELS[index];
+  if (mode === 'week') return WEEKDAY_LABELS[index]!;
   if (mode === 'month') return String(Number(key.slice(8)));
-  return MONTH_LABELS[Number(key.slice(5, 7)) - 1];
+  return MONTH_LABELS[Number(key.slice(5, 7)) - 1]!;
 }
 
 function barTooltip(mode: ChartMode, bar: ChartBarData, highlighted: boolean): ReactNode {
   const suffix = highlighted ? (mode === 'year' ? ' · current' : ' · today') : '';
   if (mode === 'year') {
-    const [y, m] = bar.key.split('-').map(Number);
+    const { y, m } = parseMonthKey(bar.key);
     return (
       <>
-        <Money amount={bar.value} /> · {MONTH_NAMES[m - 1]} {y}
+        <Money amount={bar.value} /> · {MONTH_NAMES[m - 1]!} {y}
         {suffix}
       </>
     );
