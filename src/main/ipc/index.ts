@@ -10,6 +10,7 @@ import {
   createPerson,
   getPerson,
   attachCnicImage,
+  listAllPeople,
   listPeopleNeedingCnicImage,
 } from '../services/people';
 import { createSale, editMuddatInstallment } from '../services/sales';
@@ -19,7 +20,7 @@ import { getAllSettings, setSetting } from '../repositories/settings';
 import { storeCnicImage } from '../files/images';
 import { printReceipt } from '../printing/receipt';
 import { printContract } from '../printing/contract';
-import { getDashboard } from '../services/dashboard';
+import { getDashboard, getCollectionsChart } from '../services/dashboard';
 import {
   listCollections,
   grantInstallmentExtension,
@@ -45,6 +46,11 @@ function today(): string {
 
 function nowTimestamp(): string {
   return new Date().toISOString();
+}
+
+/** A backdated payment keeps today's real time-of-day; only the calendar date is overridden. */
+function timestampOnDate(date: string): string {
+  return `${date}T${nowTimestamp().slice(11)}`;
 }
 
 /** Remove undefined properties from object type and runtime. */
@@ -98,6 +104,8 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('people:get', schemas.personIdSchema, ({ personId }) => getPerson(db, personId));
 
+  handle('people:list', schemas.noPayloadSchema, () => listAllPeople(db));
+
   handle('people:needingImage', schemas.noPayloadSchema, () =>
     listPeopleNeedingCnicImage(db),
   );
@@ -119,8 +127,8 @@ export function registerIpcHandlers(context: IpcContext): void {
     }),
   );
 
-  handle('payments:record', schemas.recordPaymentSchema, (input) =>
-    recordPayment(db, { ...input, paidAt: nowTimestamp() }, today()),
+  handle('payments:record', schemas.recordPaymentSchema, ({ paidOn, ...input }) =>
+    recordPayment(db, { ...input, paidAt: paidOn ? timestampOnDate(paidOn) : nowTimestamp() }, today()),
   );
 
   handle('payments:account', schemas.saleIdSchema, ({ saleId }) =>
@@ -173,8 +181,10 @@ export function registerIpcHandlers(context: IpcContext): void {
     printContract(db, paths, saleId),
   );
 
-  handle('dashboard:get', schemas.dashboardSchema, ({ historyMonths }) =>
-    getDashboard(db, today(), historyMonths),
+  handle('dashboard:get', schemas.noPayloadSchema, () => getDashboard(db, today()));
+
+  handle('dashboard:getCollectionsChart', schemas.collectionsChartSchema, ({ mode, anchor }) =>
+    getCollectionsChart(db, mode, anchor),
   );
 
   handle('backup:run', schemas.noPayloadSchema, () =>

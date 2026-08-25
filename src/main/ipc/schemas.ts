@@ -70,7 +70,8 @@ export const createSaleSchema = z.object({
   notes: z.string().nullable().default(null),
   openingBaqaya: rupees.optional(),
   firstDueDate: isoDate.optional(),
-  dueDay: z.number().int().min(1).max(31).optional(),
+  /** Whether the customer received their chit when the sale was made. */
+  chitReceived: z.boolean().optional(),
   installmentAmount: positiveRupees.optional(),
   installmentCount: z.number().int().positive().optional(),
 });
@@ -86,6 +87,8 @@ export const recordPaymentSchema = z.object({
   amount: positiveRupees,
   method: paymentMethodSchema,
   notes: z.string().nullable().default(null),
+  /** The date the money actually changed hands; defaults to today when omitted. */
+  paidOn: isoDate.optional(),
 });
 
 export const saleIdSchema = z.object({ saleId: z.number().int().positive() });
@@ -150,8 +153,10 @@ export const dismissSchema = z.object({
 export const daySchema = z.object({ date: isoDate });
 
 export const printContractSchema = z.object({ saleId: z.number().int().positive() });
-export const dashboardSchema = z.object({
-  historyMonths: z.number().int().positive().max(60).optional(),
+
+export const collectionsChartSchema = z.object({
+  mode: z.enum(['week', 'month', 'year']),
+  anchor: isoDate,
 });
 
 export const restoreSchema = z.object({ snapshotFile: z.string().min(1) });

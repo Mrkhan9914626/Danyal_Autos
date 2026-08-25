@@ -7,7 +7,7 @@ import { createPerson } from '../services/people';
 import { addMotorcycleBatch } from '../services/stock';
 import { createSale } from '../services/sales';
 import { recordPayment } from '../services/payments';
-import { getDashboard } from '../services/dashboard';
+import { getDashboard, getCollectionsChart } from '../services/dashboard';
 import { getDayActivity } from '../services/activity';
 
 let db: Db;
@@ -93,16 +93,18 @@ describe('the money view over a trading month', () => {
     expect(view.today.total).toBe(8500);
 
     // The day-by-day breakdown covers all of September and marks both days.
-    expect(view.dailyBreakdown).toHaveLength(30);
-    expect(view.dailyBreakdown.find((d) => d.date === '2026-09-05')!.total).toBe(8500);
-    expect(view.dailyBreakdown.find((d) => d.date === '2026-09-18')!.total).toBe(8500);
-    expect(view.dailyBreakdown.find((d) => d.date === '2026-09-19')!.total).toBe(0);
+    const septemberDays = getCollectionsChart(db, 'month', '2026-09-18').bars;
+    expect(septemberDays).toHaveLength(30);
+    expect(septemberDays.find((d) => d.key === '2026-09-05')!.value).toBe(8500);
+    expect(septemberDays.find((d) => d.key === '2026-09-18')!.value).toBe(8500);
+    expect(septemberDays.find((d) => d.key === '2026-09-19')!.value).toBe(0);
 
-    // History separates the two months.
-    const august = view.history.find((m) => m.month === '2026-08')!;
-    const september = view.history.find((m) => m.month === '2026-09')!;
-    expect(august.total).toBe(345000);
-    expect(september.total).toBe(17000);
+    // The Year chart separates the two months.
+    const year = getCollectionsChart(db, 'year', '2026-09-18').bars;
+    const august = year.find((m) => m.key === '2026-08')!;
+    const september = year.find((m) => m.key === '2026-09')!;
+    expect(august.value).toBe(345000);
+    expect(september.value).toBe(17000);
 
     // Settling the last installment clears profit and capital together.
     recordPayment(
@@ -165,7 +167,8 @@ describe('the money view over a trading month', () => {
     const view = getDashboard(db, '2026-09-05');
     expect(view.today.total).toBe(0);
     expect(view.month.total).toBe(0);
-    expect(view.history.find((m) => m.month === '2026-09')!.total).toBe(0);
+    const year = getCollectionsChart(db, 'year', '2026-09-05').bars;
+    expect(year.find((m) => m.key === '2026-09')!.value).toBe(0);
     // An unallocated opening-balance payment doesn't touch what's owed —
     // allocating it against the schedule is Phase 4's import job, not this one's.
     expect(view.capitalTiedUp).toBe(25000);

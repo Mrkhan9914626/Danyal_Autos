@@ -10,6 +10,7 @@ import {
   dismissSchema,
   daySchema,
   setSettingSchema,
+  collectionsChartSchema,
 } from './schemas';
 
 describe('addBatchSchema', () => {
@@ -66,7 +67,6 @@ describe('createSaleSchema', () => {
     saleDate: '2026-08-05',
     method: 'cash',
     firstDueDate: '2026-09-05',
-    dueDay: 5,
     installmentAmount: 8500,
   };
 
@@ -86,8 +86,13 @@ describe('createSaleSchema', () => {
     expect(() => createSaleSchema.parse({ ...base, khataNumber: '' })).toThrow();
   });
 
-  it('rejects a due day outside 1-31', () => {
-    expect(() => createSaleSchema.parse({ ...base, dueDay: 32 })).toThrow();
+  it('accepts the chit received flag', () => {
+    expect(createSaleSchema.parse({ ...base, chitReceived: true }).chitReceived).toBe(true);
+    expect(createSaleSchema.parse(base).chitReceived).toBeUndefined();
+  });
+
+  it('rejects a non-boolean chit received flag', () => {
+    expect(() => createSaleSchema.parse({ ...base, chitReceived: 'yes' })).toThrow();
   });
 
   it('accepts a cash sale with no schedule fields', () => {
@@ -116,6 +121,18 @@ describe('recordPaymentSchema', () => {
 
   it('rejects a fractional amount', () => {
     expect(() => recordPaymentSchema.parse({ ...valid, amount: 8500.75 })).toThrow();
+  });
+
+  it('accepts an explicit payment date', () => {
+    expect(recordPaymentSchema.parse({ ...valid, paidOn: '2026-08-20' }).paidOn).toBe('2026-08-20');
+  });
+
+  it('leaves the payment date undefined when omitted', () => {
+    expect(recordPaymentSchema.parse(valid).paidOn).toBeUndefined();
+  });
+
+  it('rejects a malformed payment date', () => {
+    expect(() => recordPaymentSchema.parse({ ...valid, paidOn: '20-08-2026' })).toThrow();
   });
 });
 
@@ -206,5 +223,23 @@ describe('setSettingSchema', () => {
   it('leaves other settings alone', () => {
     const parsed = setSettingSchema.parse({ key: 'showroom_name', value: '' });
     expect(parsed.value).toBe('');
+  });
+});
+
+describe('collectionsChartSchema', () => {
+  const valid = { mode: 'month', anchor: '2026-09-15' };
+
+  it('accepts each of the three valid modes', () => {
+    expect(collectionsChartSchema.parse(valid).mode).toBe('month');
+    expect(collectionsChartSchema.parse({ ...valid, mode: 'week' }).mode).toBe('week');
+    expect(collectionsChartSchema.parse({ ...valid, mode: 'year' }).mode).toBe('year');
+  });
+
+  it('rejects an unknown mode', () => {
+    expect(() => collectionsChartSchema.parse({ ...valid, mode: 'day' })).toThrow();
+  });
+
+  it('rejects a malformed anchor date', () => {
+    expect(() => collectionsChartSchema.parse({ ...valid, anchor: '15/09/2026' })).toThrow();
   });
 });
