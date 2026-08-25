@@ -13,6 +13,7 @@ export interface SaleRow {
   openingBaqaya: number;
   saleDate: IsoDate;
   dueDay: number | null;
+  chitReceived: boolean;
   notes: string | null;
   createdAt: IsoTimestamp;
 }
@@ -28,6 +29,7 @@ export interface NewSale {
   openingBaqaya: number;
   saleDate: IsoDate;
   dueDay?: number | null;
+  chitReceived?: boolean;
   notes?: string | null;
 }
 
@@ -43,6 +45,7 @@ interface RawSale {
   opening_baqaya: number;
   sale_date: string;
   due_day: number | null;
+  chit_received: number;
   notes: string | null;
   created_at: string;
 }
@@ -60,6 +63,7 @@ function toSale(raw: RawSale): SaleRow {
     openingBaqaya: raw.opening_baqaya,
     saleDate: raw.sale_date,
     dueDay: raw.due_day,
+    chitReceived: raw.chit_received === 1,
     notes: raw.notes,
     createdAt: raw.created_at,
   };
@@ -70,8 +74,9 @@ export function insertSale(db: Db, sale: NewSale, now: IsoTimestamp): number {
     .prepare(
       `INSERT INTO sales
          (khata_number, type, motorcycle_id, customer_id, guarantor_id,
-          sale_price, advance_amount, opening_baqaya, sale_date, due_day, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          sale_price, advance_amount, opening_baqaya, sale_date, due_day,
+          chit_received, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       sale.khataNumber,
@@ -84,6 +89,7 @@ export function insertSale(db: Db, sale: NewSale, now: IsoTimestamp): number {
       sale.openingBaqaya,
       sale.saleDate,
       sale.dueDay ?? null,
+      sale.chitReceived ? 1 : 0,
       sale.notes ?? null,
       now,
     );
