@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../ipc';
 import { Money } from '../components/Money';
 import { Field } from '../components/Field';
+import { DateInput } from '../components/DateInput';
 import type { DayActivity as DayActivityData } from '../../main/services/activity';
 
 const KIND_LABELS: Record<string, string> = {
@@ -33,7 +34,7 @@ export function DailyActivity(): JSX.Element {
 
       <div className="panel">
         <Field label="Date">
-          <input aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput aria-label="Date" value={date} onChange={setDate} />
         </Field>
       </div>
 
