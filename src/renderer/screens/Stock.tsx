@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../ipc';
 import { Money } from '../components/Money';
 import { Field } from '../components/Field';
+import { DateInput } from '../components/DateInput';
 import type { MotorcycleRow } from '../../main/repositories/motorcycles';
 import type { ChitStatus, StockStatus } from '../../main/domain/types';
 
@@ -35,7 +36,7 @@ function parseUnits(text: string): { engineNo: string; chassisNo: string }[] {
 
 export function Stock(): JSX.Element {
   const [rows, setRows] = useState<MotorcycleRow[]>([]);
-  const [stockStatus, setStockStatus] = useState<StockStatus | ''>('');
+  const [stockStatus, setStockStatus] = useState<StockStatus | ''>('available');
   const [chitStatus, setChitStatus] = useState<ChitStatus | ''>('');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<BatchForm>(EMPTY_FORM);
@@ -154,7 +155,7 @@ export function Stock(): JSX.Element {
               <input aria-label="Sale Price" value={form.salePrice} onChange={(e) => set('salePrice', e.target.value)} />
             </Field>
             <Field label="Acquired On">
-              <input aria-label="Acquired On" value={form.acquiredOn} onChange={(e) => set('acquiredOn', e.target.value)} placeholder="2026-08-01" />
+              <DateInput aria-label="Acquired On" value={form.acquiredOn} onChange={(v) => set('acquiredOn', v)} placeholder="2026-08-01" />
             </Field>
           </div>
 
