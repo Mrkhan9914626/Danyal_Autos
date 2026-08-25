@@ -3,8 +3,10 @@ import type { JSX } from 'react';
 import { api } from '../ipc';
 import { Money } from '../components/Money';
 import { Field } from '../components/Field';
+import { DateInput } from '../components/DateInput';
 import type { CollectionRow, CollectionBucket } from '../../main/domain/collections';
 import type { CallOutcome } from '../../main/repositories/collectionCalls';
+import type { PaymentMethod } from '../../main/domain/types';
 
 const BUCKET_HEADINGS: { bucket: CollectionBucket; heading: string }[] = [
   { bucket: 'defaulter', heading: 'Defaulters' },
@@ -12,7 +14,11 @@ const BUCKET_HEADINGS: { bucket: CollectionBucket; heading: string }[] = [
   { bucket: 'dueSoon', heading: 'Due Soon' },
 ];
 
-type Dialog = 'call' | 'extend' | 'dismiss';
+type Dialog = 'call' | 'extend' | 'dismiss' | 'pay';
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 export function Collections({
   onOpenAccount,
@@ -30,6 +36,10 @@ export function Collections({
   const [extensionReason, setExtensionReason] = useState('');
   const [hideUntil, setHideUntil] = useState('');
   const [dismissReason, setDismissReason] = useState('');
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
+  const [payNotes, setPayNotes] = useState('');
+  const [payDate, setPayDate] = useState(today());
 
   const reload = useCallback(async () => {
     setRows(await api.listCollections());
@@ -47,6 +57,10 @@ export function Collections({
     setExtensionReason('');
     setHideUntil('');
     setDismissReason('');
+    setPayAmount('');
+    setPayMethod('cash');
+    setPayNotes('');
+    setPayDate(today());
   }
 
   async function run(action: () => Promise<unknown>): Promise<void> {
@@ -64,7 +78,7 @@ export function Collections({
 
   return (
     <>
-      <h2>Collections</h2>
+      <h2>Alerts</h2>
 
       <div className="panel">
         <label className="inline">
@@ -115,6 +129,15 @@ export function Collections({
                     <td>{row.lastCalledOn ?? '—'}</td>
                     <td>
                       <button onClick={() => onOpenAccount(row.saleId)}>Open</button>
+                      <button
+                        onClick={() => {
+                          setPayAmount(String(row.amountDueNow));
+                          setPayDate(today());
+                          setOpen({ saleId: row.saleId, dialog: 'pay' });
+                        }}
+                      >
+                        Record Payment
+                      </button>
                       <button onClick={() => setOpen({ saleId: row.saleId, dialog: 'call' })}>
                         Log Call
                       </button>
@@ -132,6 +155,77 @@ export function Collections({
           </div>
         );
       })}
+
+      {open?.dialog === 'pay' && (() => {
+        const payingRow = rows.find((r) => r.saleId === open.saleId);
+        const isLate = payingRow?.nextDueDate ? payDate > payingRow.nextDueDate : null;
+
+        return (
+          <div className="panel">
+            <h3>Record Payment</h3>
+            <div className="row">
+              <Field label="Amount">
+                <input
+                  aria-label="Payment Amount"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                />
+              </Field>
+              <Field label="Method">
+                <select
+                  aria-label="Payment Method"
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
+                >
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank</option>
+                  <option value="other">Other</option>
+                </select>
+              </Field>
+              <Field label="Date Received" hint="Backdate this if you're logging it after the fact.">
+                <DateInput
+                  aria-label="Payment Date"
+                  value={payDate}
+                  onChange={setPayDate}
+                  placeholder="2026-08-24"
+                />
+              </Field>
+              <Field label="Notes">
+                <input
+                  aria-label="Payment Notes"
+                  value={payNotes}
+                  onChange={(e) => setPayNotes(e.target.value)}
+                />
+              </Field>
+            </div>
+            {isLate !== null && (
+              <p className="field-hint">
+                Next due {payingRow!.nextDueDate} —{' '}
+                {isLate ? <span className="error">this payment is late</span> : 'this payment is on time'}
+              </p>
+            )}
+            <button
+              className="primary"
+              disabled={!payAmount || Number(payAmount) <= 0}
+              onClick={() =>
+                void run(() =>
+                  api.recordPayment({
+                    saleId: open.saleId,
+                    amount: Number(payAmount),
+                    method: payMethod,
+                    notes: payNotes.trim() || null,
+                    paidOn: payDate,
+                  }),
+                )
+              }
+            >
+              Save Payment
+            </button>
+            <button onClick={closeDialog}>Cancel</button>
+            {error && <p className="error">{error}</p>}
+          </div>
+        );
+      })()}
 
       {open?.dialog === 'call' && (
         <div className="panel">
@@ -182,10 +276,10 @@ export function Collections({
           <h3>Extend Next Installment</h3>
           <div className="row">
             <Field label="New Due Date">
-              <input
+              <DateInput
                 aria-label="New Due Date"
                 value={newDueDate}
-                onChange={(e) => setNewDueDate(e.target.value)}
+                onChange={setNewDueDate}
                 placeholder="2026-12-20"
               />
             </Field>
@@ -229,10 +323,10 @@ export function Collections({
           </p>
           <div className="row">
             <Field label="Hide Until">
-              <input
+              <DateInput
                 aria-label="Hide Until"
                 value={hideUntil}
-                onChange={(e) => setHideUntil(e.target.value)}
+                onChange={setHideUntil}
                 placeholder="2026-12-31"
               />
             </Field>
