@@ -50,3 +50,17 @@ export function monthlyDueDates(first: IsoDate, count: number): IsoDate[] {
 export function isOnOrBefore(a: IsoDate, b: IsoDate): boolean {
   return a <= b; // ISO dates sort lexicographically.
 }
+
+export function addDays(from: IsoDate, days: number): IsoDate {
+  const { y, m, d } = parseIsoDate(from);
+  const shifted = new Date(Date.UTC(y, m - 1, d) + days * 86_400_000);
+  return formatIsoDate(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
+}
+
+/** Monday-start week. Returns `date` itself if it already is a Monday. */
+export function mondayOnOrBefore(date: IsoDate): IsoDate {
+  const { y, m, d } = parseIsoDate(date);
+  const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = Sunday .. 6 = Saturday
+  const daysSinceMonday = (dayOfWeek + 6) % 7;
+  return addDays(date, -daysSinceMonday);
+}

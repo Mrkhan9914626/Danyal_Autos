@@ -6,6 +6,8 @@ import {
   addMonthsClamped,
   monthlyDueDates,
   isOnOrBefore,
+  addDays,
+  mondayOnOrBefore,
 } from './dates';
 
 describe('parseIsoDate', () => {
@@ -102,5 +104,40 @@ describe('isOnOrBefore', () => {
 
   it('is false for a later date', () => {
     expect(isOnOrBefore('2026-09-01', '2026-08-22')).toBe(false);
+  });
+});
+
+describe('addDays', () => {
+  it('adds days within a month', () => {
+    expect(addDays('2026-03-10', 3)).toBe('2026-03-13');
+  });
+
+  it('subtracts days across a month boundary', () => {
+    expect(addDays('2026-03-02', -5)).toBe('2026-02-25');
+  });
+
+  it('adds zero days', () => {
+    expect(addDays('2026-03-10', 0)).toBe('2026-03-10');
+  });
+
+  it('crosses a year boundary', () => {
+    expect(addDays('2026-12-30', 5)).toBe('2027-01-04');
+  });
+});
+
+describe('mondayOnOrBefore', () => {
+  it('returns the same date when already a Monday', () => {
+    // 2026-03-09 is a Monday.
+    expect(mondayOnOrBefore('2026-03-09')).toBe('2026-03-09');
+  });
+
+  it('steps back from mid-week', () => {
+    // 2026-03-12 is a Thursday.
+    expect(mondayOnOrBefore('2026-03-12')).toBe('2026-03-09');
+  });
+
+  it('steps back from Sunday', () => {
+    // 2026-03-15 is a Sunday.
+    expect(mondayOnOrBefore('2026-03-15')).toBe('2026-03-09');
   });
 });
