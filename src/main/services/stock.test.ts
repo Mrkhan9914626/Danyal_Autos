@@ -57,10 +57,62 @@ describe('addMotorcycleBatch', () => {
         ],
         NOW,
       ),
-    ).toThrow(/UNIQUE constraint failed/);
+    ).toThrow('Engine number "ENG-1" is already in stock.');
 
     // ENG-2 must not have survived the failed batch.
     expect(listMotorcycles(db)).toHaveLength(1);
+  });
+
+  it('rejects the whole batch when one chassis number is a duplicate', () => {
+    addMotorcycleBatch(db, shared, [{ engineNo: 'ENG-1', chassisNo: 'CHS-1' }], NOW);
+
+    expect(() =>
+      addMotorcycleBatch(
+        db,
+        shared,
+        [
+          { engineNo: 'ENG-2', chassisNo: 'CHS-2' },
+          { engineNo: 'ENG-9', chassisNo: 'CHS-1' },
+          { engineNo: 'ENG-3', chassisNo: 'CHS-3' },
+        ],
+        NOW,
+      ),
+    ).toThrow('Chassis number "CHS-1" is already in stock.');
+
+    // ENG-2 must not have survived the failed batch.
+    expect(listMotorcycles(db)).toHaveLength(1);
+  });
+
+  it('rejects a batch where two pasted lines repeat the same engine number', () => {
+    expect(() =>
+      addMotorcycleBatch(
+        db,
+        shared,
+        [
+          { engineNo: 'ENG-1', chassisNo: 'CHS-1' },
+          { engineNo: 'ENG-1', chassisNo: 'CHS-2' },
+        ],
+        NOW,
+      ),
+    ).toThrow('Engine number "ENG-1" is repeated in this batch.');
+
+    expect(listMotorcycles(db)).toHaveLength(0);
+  });
+
+  it('rejects a batch where two pasted lines repeat the same chassis number', () => {
+    expect(() =>
+      addMotorcycleBatch(
+        db,
+        shared,
+        [
+          { engineNo: 'ENG-1', chassisNo: 'CHS-1' },
+          { engineNo: 'ENG-2', chassisNo: 'CHS-1' },
+        ],
+        NOW,
+      ),
+    ).toThrow('Chassis number "CHS-1" is repeated in this batch.');
+
+    expect(listMotorcycles(db)).toHaveLength(0);
   });
 
   it('rejects an empty batch', () => {

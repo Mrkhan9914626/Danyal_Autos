@@ -125,7 +125,7 @@ export function Stock(): JSX.Element {
             </select>
           </Field>
 
-          <div style={{ alignSelf: 'end' }}>
+          <div className="stock-filter-actions">
             <button className="primary" onClick={() => setShowForm((open) => !open)}>
               Add Stock
             </button>
@@ -195,7 +195,7 @@ export function Stock(): JSX.Element {
                 <td>{bike.chitStatus === 'received' ? 'Received' : 'Pending'}</td>
                 <td>
                   {bike.chitStatus === 'pending' && (
-                    <button onClick={() => void markChitReceived(bike.id)}>
+                    <button className="btn-outline btn-open" onClick={() => void markChitReceived(bike.id)}>
                       Mark chit received
                     </button>
                   )}

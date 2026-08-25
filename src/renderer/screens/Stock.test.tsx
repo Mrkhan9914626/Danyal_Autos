@@ -56,8 +56,19 @@ describe('Stock screen', () => {
     await userEvent.selectOptions(screen.getByLabelText('Chit Status'), 'pending');
 
     await waitFor(() => {
-      expect(listStock).toHaveBeenLastCalledWith({ chitStatus: 'pending' });
+      expect(listStock).toHaveBeenLastCalledWith({ stockStatus: 'available', chitStatus: 'pending' });
     });
+  });
+
+  it('defaults the stock status filter to available', async () => {
+    const listStock = vi.fn().mockResolvedValue(bikes);
+    installMockApi({ listStock });
+    render(<Stock />);
+
+    await waitFor(() => {
+      expect(listStock).toHaveBeenLastCalledWith({ stockStatus: 'available' });
+    });
+    expect(screen.getByLabelText('Stock Status')).toHaveValue('available');
   });
 
   it('filters to available stock', async () => {
@@ -119,7 +130,7 @@ describe('Stock screen', () => {
   it('reports a rejected batch without clearing what was typed', async () => {
     installMockApi({
       listStock: vi.fn().mockResolvedValue([]),
-      addStockBatch: vi.fn().mockRejectedValue(new Error('UNIQUE constraint failed: motorcycles.engine_no')),
+      addStockBatch: vi.fn().mockRejectedValue(new Error('Engine number "ENG-1" is already in stock.')),
     });
     render(<Stock />);
 
@@ -132,7 +143,7 @@ describe('Stock screen', () => {
     await userEvent.type(screen.getByLabelText('Engine and Chassis Numbers'), 'ENG-1,CHS-1');
     await userEvent.click(screen.getByRole('button', { name: 'Save Batch' }));
 
-    expect(await screen.findByText(/UNIQUE constraint failed/)).toBeInTheDocument();
+    expect(await screen.findByText('Engine number "ENG-1" is already in stock.')).toBeInTheDocument();
     expect(screen.getByLabelText('Company')).toHaveValue('Honda');
   });
 
