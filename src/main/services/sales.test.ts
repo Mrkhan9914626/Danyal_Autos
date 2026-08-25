@@ -9,8 +9,7 @@ import { listPaymentsBySale } from '../repositories/payments';
 import { searchIndex } from '../repositories/searchIndex';
 import { createPerson } from './people';
 import { addMotorcycleBatch } from './stock';
-import { recordPayment } from './payments';
-import { createSale, editMuddatInstallment, type CreateSaleInput } from './sales';
+import { createSale, type CreateSaleInput } from './sales';
 
 const NOW = '2026-08-22T10:00:00.000Z';
 let db: Db;
@@ -246,98 +245,55 @@ describe('createSale — cash', () => {
 });
 
 describe('createSale — muddat', () => {
-  it('generates a schedule that can then be edited row by row', () => {
-    const { saleId } = createSale(
-      db,
-      {
-        khataNumber: '1188',
-        type: 'muddat',
-        motorcycleId,
-        customerId,
-        salePrice: 185000,
-        advanceAmount: 55000,
-        saleDate: '2026-08-10',
-        method: 'cash',
-        firstDueDate: '2026-09-10',
-        dueDay: 10,
-        installmentCount: 4,
-      },
-      NOW,
-    );
-
-    const rows = listInstallmentsBySale(db, saleId);
-    expect(rows).toHaveLength(4);
-
-    editMuddatInstallment(db, rows[2].id, { dueDate: '2026-11-25', amount: 15000 });
-
-    const updated = listInstallmentsBySale(db, saleId);
-    expect(updated[2].dueDate).toBe('2026-11-25');
-    expect(updated[2].amount).toBe(15000);
-    expect(updated[0].amount).toBe(rows[0].amount);
-  });
-});
-
-describe('editMuddatInstallment — allocated money', () => {
-  function muddatSale(overrides: Partial<CreateSaleInput> = {}) {
-    return createSale(
-      db,
-      {
-        khataNumber: '1188',
-        type: 'muddat',
-        motorcycleId,
-        customerId,
-        salePrice: 185000,
-        advanceAmount: 55000,
-        saleDate: '2026-08-10',
-        method: 'cash',
-        firstDueDate: '2026-09-10',
-        dueDay: 10,
-        installmentCount: 4,
-        ...overrides,
-      },
-      NOW,
-    );
+  function muddatSale(overrides: Partial<CreateSaleInput> = {}): CreateSaleInput {
+    return {
+      khataNumber: '1188',
+      type: 'muddat',
+      motorcycleId,
+      customerId,
+      salePrice: 185000,
+      advanceAmount: 55000,
+      saleDate: '2026-08-10',
+      method: 'cash',
+      installments: [
+        { dueDate: '2026-09-10', amount: 50000 },
+        { dueDate: '2026-11-10', amount: 40000 },
+        { dueDate: '2026-10-10', amount: 40000 },
+      ],
+      ...overrides,
+    };
   }
 
-  it('allows raising an installment amount to at least its already-allocated total', () => {
-    const { saleId } = muddatSale();
+  it('stores the schedule sorted by due date, not entry order', () => {
+    const { saleId } = createSale(db, muddatSale(), NOW);
     const rows = listInstallmentsBySale(db, saleId);
 
-    recordPayment(
-      db,
-      { saleId, amount: rows[0].amount, method: 'cash', paidAt: NOW },
-      '2026-09-10',
-    );
-
-    editMuddatInstallment(db, rows[0].id, {
-      dueDate: rows[0].dueDate,
-      amount: rows[0].amount + 5000,
-    });
-
-    const updated = listInstallmentsBySale(db, saleId);
-    expect(updated[0].amount).toBe(rows[0].amount + 5000);
+    expect(rows.map((r) => r.dueDate)).toEqual(['2026-09-10', '2026-10-10', '2026-11-10']);
+    expect(rows.map((r) => r.number)).toEqual([1, 2, 3]);
+    expect(rows.map((r) => r.amount)).toEqual([50000, 40000, 40000]);
   });
 
-  it('rejects reducing an installment below its already-allocated total, leaving it unchanged', () => {
-    const { saleId } = muddatSale();
-    const rows = listInstallmentsBySale(db, saleId);
-
-    recordPayment(
-      db,
-      { saleId, amount: rows[0].amount, method: 'cash', paidAt: NOW },
-      '2026-09-10',
-    );
-
+  it('rejects a schedule that does not sum to the baqaya', () => {
     expect(() =>
-      editMuddatInstallment(db, rows[0].id, {
-        dueDate: rows[0].dueDate,
-        amount: rows[0].amount - 1000,
-      }),
-    ).toThrow(
-      `This installment already has Rs ${rows[0].amount.toLocaleString('en-PK')} allocated — the new amount can't be less than that.`,
-    );
+      createSale(
+        db,
+        muddatSale({ installments: [{ dueDate: '2026-09-10', amount: 50000 }] }),
+        NOW,
+      ),
+    ).toThrow('Schedule totals Rs 50,000 but the baqaya is Rs 130,000');
+  });
 
-    const unchanged = listInstallmentsBySale(db, saleId);
-    expect(unchanged[0].amount).toBe(rows[0].amount);
+  it('rejects a Muddat sale with no installments', () => {
+    expect(() => createSale(db, muddatSale({ installments: [] }), NOW)).toThrow(
+      'A Muddat sale needs at least one scheduled installment',
+    );
+  });
+
+  it('rejects installmentAmount, installmentCount or firstDueDate on a Muddat sale', () => {
+    expect(() =>
+      createSale(db, muddatSale({ installmentCount: 4 }), NOW),
+    ).toThrow(
+      'A Muddat sale takes an explicit installment schedule, not an amount, count or first due date',
+    );
   });
 });
