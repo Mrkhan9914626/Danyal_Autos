@@ -4,6 +4,7 @@ import { api } from '../ipc';
 import { Money } from '../components/Money';
 import { StatusPill } from '../components/StatusPill';
 import { Field } from '../components/Field';
+import { DateInput } from '../components/DateInput';
 import type { AccountView } from '../../main/services/payments';
 import type { CustomerHistory } from '../../main/services/customerHistory';
 import type { PersonRow } from '../../main/repositories/people';
@@ -36,8 +37,8 @@ function Person({ role, person }: { role: string; person: PersonRow | null }): J
     <div>
       <div className="field-label">{role}</div>
       <div><strong>{person.name}</strong></div>
-      {person.cnic && <div className="field-hint">{person.cnic}</div>}
-      {person.phone && <div className="field-hint">{person.phone}</div>}
+      {person.cnic && <div className="field-hint">CNIC: {person.cnic}</div>}
+      {person.phone && <div className="field-hint">Phone: {person.phone}</div>}
       {!person.cnicFrontPath && <div className="field-hint">No CNIC image</div>}
     </div>
   );
@@ -136,10 +137,13 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
           <div>
             <div className="field-label">Motorcycle</div>
             <div><strong>{view.motorcycle.company} {view.motorcycle.model}</strong></div>
-            <div className="field-hint">{view.motorcycle.engineNo}</div>
-            <div className="field-hint">{view.motorcycle.chassisNo}</div>
+            <div className="field-hint">Engine No: {view.motorcycle.engineNo}</div>
+            <div className="field-hint">Chassis No: {view.motorcycle.chassisNo}</div>
             <div className="field-hint">
-              Chit {view.motorcycle.chitStatus === 'received' ? 'received' : 'pending'}
+              Company Chit: {view.motorcycle.chitStatus === 'received' ? 'received' : 'pending'}
+            </div>
+            <div className="field-hint">
+              Customer Chit: {view.sale.chitReceived ? 'Received' : 'Not Received'}
             </div>
           </div>
         </div>
@@ -203,10 +207,10 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                   <td>{row.number}</td>
                   <td>
                     {editing === row.id ? (
-                      <input
+                      <DateInput
                         aria-label={`Due date for installment ${row.number}`}
                         value={draftDate}
-                        onChange={(e) => setDraftDate(e.target.value)}
+                        onChange={setDraftDate}
                       />
                     ) : (
                       <>
@@ -266,7 +270,7 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
           <thead>
             <tr>
               <th>Receipt No</th><th>Date</th><th>Type</th>
-              <th>Method</th><th className="num">Amount</th>
+              <th>Method</th><th className="num">Amount</th><th>Timing</th>
             </tr>
           </thead>
           <tbody>
@@ -277,10 +281,15 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                 <td>{KIND_LABELS[payment.kind]}</td>
                 <td>{payment.method}</td>
                 <td className="num"><Money amount={payment.amount} /></td>
+                <td>
+                  {payment.timing === 'on_time' && <span className="pill pill-paid">On Time</span>}
+                  {payment.timing === 'late' && <span className="pill pill-overdue">Late</span>}
+                  {payment.timing === null && '—'}
+                </td>
               </tr>
             ))}
             {view.payments.length === 0 && (
-              <tr><td colSpan={5} className="empty">No payments recorded yet.</td></tr>
+              <tr><td colSpan={6} className="empty">No payments recorded yet.</td></tr>
             )}
           </tbody>
         </table>
@@ -291,10 +300,10 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
           <h3>Extend Installment</h3>
           <div className="row">
             <Field label="New Due Date">
-              <input
+              <DateInput
                 aria-label="New Due Date"
                 value={newDueDate}
-                onChange={(e) => setNewDueDate(e.target.value)}
+                onChange={setNewDueDate}
                 placeholder="2027-01-05"
               />
             </Field>
@@ -369,7 +378,7 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                   <td>{contract.saleDate}</td>
                   <td>{contract.motorcycle}</td>
                   <td className="num"><Money amount={contract.salePrice} /></td>
-                  <td className="num">{contract.isComplete ? '—' : contract.latePaymentCount}</td>
+                  <td className="num">{contract.latePaymentCount}</td>
                   <td className="num">{contract.extensionCount}</td>
                   <td>{contract.isComplete ? 'Settled' : 'Active'}</td>
                 </tr>
