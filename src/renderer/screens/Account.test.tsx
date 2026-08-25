@@ -14,7 +14,7 @@ function accountView(overrides: Record<string, unknown> = {}) {
     sale: {
       id: 1, khataNumber: '1042', type: 'installment', motorcycleId: 7, customerId: 11,
       guarantorId: 12, salePrice: 185000, advanceAmount: 40000, openingBaqaya: 145000,
-      saleDate: '2026-08-05', dueDay: 5, notes: null, createdAt: '2026-08-05T10:00:00.000Z',
+      saleDate: '2026-08-05', dueDay: 5, chitReceived: false, notes: null, createdAt: '2026-08-05T10:00:00.000Z',
     },
     motorcycle: {
       id: 7, company: 'Honda', model: 'CD70', colour: 'Red',
@@ -51,7 +51,6 @@ function accountView(overrides: Record<string, unknown> = {}) {
         amount: 8500, allocated: 0, shortfall: 8500, status: 'due', isExtended: false,
       },
     ],
-    scheduleTotal: 17000,
     totalAllocated: 3000,
     outstanding: 14000,
     unappliedCredit: 0,
@@ -77,12 +76,32 @@ describe('Account screen', () => {
     expect(screen.getByText('Ali Raza')).toBeInTheDocument();
   });
 
+  it('shows both company and customer chit status', async () => {
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Company Chit: pending')).toBeInTheDocument();
+    expect(screen.getByText('Customer Chit: Not Received')).toBeInTheDocument();
+  });
+
+  it('shows a received customer chit when flagged on the sale', async () => {
+    const base = accountView();
+    installMockApi({
+      getAccount: vi
+        .fn()
+        .mockResolvedValue(accountView({ sale: { ...base.sale, chitReceived: true } })),
+    });
+    render(<Account saleId={1} />);
+
+    expect(await screen.findByText('Customer Chit: Received')).toBeInTheDocument();
+  });
+
   it('shows the motorcycle and its guarantor', async () => {
     installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
     render(<Account saleId={1} />);
 
     expect(await screen.findByText(/Honda CD70/)).toBeInTheDocument();
-    expect(screen.getByText('ENG-1')).toBeInTheDocument();
+    expect(screen.getByText(/Engine No: ENG-1/)).toBeInTheDocument();
     expect(screen.getByText('Guarantor Sahib')).toBeInTheDocument();
   });
 
@@ -149,66 +168,14 @@ describe('Account screen', () => {
     expect(screen.getByText('Rs 7,500')).toBeInTheDocument();
   });
 
-  it('offers no schedule editing on an installment sale', async () => {
-    installMockApi({ getAccount: vi.fn().mockResolvedValue(accountView()) });
+  it('never offers schedule editing, even on a Muddat sale', async () => {
+    const view = accountView();
+    view.sale.type = 'muddat';
+    installMockApi({ getAccount: vi.fn().mockResolvedValue(view) });
     render(<Account saleId={1} />);
     await screen.findByText('Khata 1042');
 
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-  });
-
-  it('edits one row of a Muddat schedule', async () => {
-    const view = accountView();
-    view.sale.type = 'muddat';
-    const editInstallment = vi.fn().mockResolvedValue(undefined);
-    installMockApi({ getAccount: vi.fn().mockResolvedValue(view), editInstallment });
-    render(<Account saleId={1} />);
-    await screen.findByText('Khata 1042');
-
-    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
-    const amount = screen.getByLabelText('Amount for installment 1');
-    await userEvent.clear(amount);
-    await userEvent.type(amount, '15000');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => {
-      expect(editInstallment).toHaveBeenCalledWith({
-        installmentId: 101, dueDate: '2026-09-05', amount: 15000,
-      });
-    });
-  });
-
-  it('shows an error and keeps the row in edit mode when a Muddat edit is rejected', async () => {
-    const view = accountView();
-    view.sale.type = 'muddat';
-    const editInstallment = vi.fn().mockRejectedValue(
-      new Error('This installment already has Rs 3,000 allocated — the new amount can\'t be less than that.'),
-    );
-    installMockApi({ getAccount: vi.fn().mockResolvedValue(view), editInstallment });
-    render(<Account saleId={1} />);
-    await screen.findByText('Khata 1042');
-
-    await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
-    const amount = screen.getByLabelText('Amount for installment 1');
-    await userEvent.clear(amount);
-    await userEvent.type(amount, '1000');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    expect(
-      await screen.findByText("This installment already has Rs 3,000 allocated — the new amount can't be less than that."),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('Amount for installment 1')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
-  });
-
-  it('warns when a Muddat schedule no longer sums to the baqaya', async () => {
-    const view = accountView({ scheduleTotal: 20000 });
-    view.sale.type = 'muddat';
-    view.sale.openingBaqaya = 17000;
-    installMockApi({ getAccount: vi.fn().mockResolvedValue(view) });
-    render(<Account saleId={1} />);
-
-    expect(await screen.findByText(/Schedule total .* differs from Baqaya Raqam/)).toBeInTheDocument();
   });
 
   it('shows a placeholder when a CNIC image is missing', async () => {
@@ -323,9 +290,8 @@ describe('Account screen customer history', () => {
       {
         saleId: 9, khataNumber: '0988', type: 'cash' as const,
         motorcycle: 'Honda CD70', saleDate: '2024-03-11', salePrice: 160000,
-        // Settled but was chronically late before payoff -- latePaymentCount is
-        // nonzero here specifically so the "hide it once settled" test below
-        // is meaningful (a settled 0 wouldn't prove the display logic works).
+        // Settled but was chronically late before payoff -- latePaymentCount
+        // stays nonzero so the "keeps showing it" test below is meaningful.
         outstanding: 0, isComplete: true, latePaymentCount: 5, extensionCount: 0,
       },
     ],
@@ -378,7 +344,7 @@ describe('Account screen customer history', () => {
     expect(within(row).getByText('1')).toBeInTheDocument();
   });
 
-  it('hides the late-payment count for a settled contract instead of showing a reassuring zero', async () => {
+  it('keeps showing the late-payment count for a settled contract, not a reassuring dash', async () => {
     installMockApi({
       getAccount: vi.fn().mockResolvedValue(accountView()),
       customerHistory: vi.fn().mockResolvedValue(history),
@@ -387,11 +353,9 @@ describe('Account screen customer history', () => {
     await screen.findByText('0988');
 
     // Khata 0988 is settled (isComplete: true) but had latePaymentCount: 5
-    // while it was active -- that figure is no longer meaningful once paid
-    // off, so the row should show a dash, not the stale "5".
+    // while it was active -- the owner should still see that on record.
     const row = screen.getByText('0988').closest('tr')!;
-    expect(within(row).getByText('—')).toBeInTheDocument();
-    expect(within(row).queryByText('5')).not.toBeInTheDocument();
+    expect(within(row).getByText('5')).toBeInTheDocument();
   });
 
   it('says so for a first-time customer', async () => {

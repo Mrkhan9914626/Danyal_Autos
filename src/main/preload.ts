@@ -17,7 +17,6 @@ const api = {
   customerHistory: (payload: unknown) => ipcRenderer.invoke('people:history', payload),
 
   createSale: (payload: unknown) => ipcRenderer.invoke('sales:create', payload),
-  editInstallment: (payload: unknown) => ipcRenderer.invoke('sales:editInstallment', payload),
 
   recordPayment: (payload: unknown) => ipcRenderer.invoke('payments:record', payload),
   getAccount: (payload: unknown) => ipcRenderer.invoke('payments:account', payload),

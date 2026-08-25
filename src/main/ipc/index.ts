@@ -13,7 +13,7 @@ import {
   listAllPeople,
   listPeopleNeedingCnicImage,
 } from '../services/people';
-import { createSale, editMuddatInstallment } from '../services/sales';
+import { createSale } from '../services/sales';
 import { recordPayment, getAccount } from '../services/payments';
 import { searchIndex } from '../repositories/searchIndex';
 import { getAllSettings, setSetting } from '../repositories/settings';
@@ -118,13 +118,6 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('sales:create', schemas.createSaleSchema, (input) =>
     createSale(db, stripUndefined(input), nowTimestamp()),
-  );
-
-  handle('sales:editInstallment', schemas.editInstallmentSchema, (patch) =>
-    editMuddatInstallment(db, patch.installmentId, {
-      dueDate: patch.dueDate,
-      amount: patch.amount,
-    }),
   );
 
   handle('payments:record', schemas.recordPaymentSchema, ({ paidOn, ...input }) =>

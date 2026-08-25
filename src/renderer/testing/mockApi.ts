@@ -21,7 +21,6 @@ export function installMockApi(overrides: Partial<ShowroomApi> = {}): ShowroomAp
       totalPaid: 0, totalOutstanding: 0, everDefaulted: false,
     }),
     createSale: vi.fn().mockResolvedValue({ saleId: 1, khataNumber: '1042', advanceReceiptNo: 'R-0001' }),
-    editInstallment: vi.fn().mockResolvedValue(undefined),
     recordPayment: vi.fn().mockResolvedValue({ paymentId: 1, receiptNo: 'R-0002', account: null }),
     getAccount: vi.fn().mockResolvedValue(null),
     search: vi.fn().mockResolvedValue([]),

@@ -44,15 +44,3 @@ export function listInstallmentsBySale(db: Db, saleId: number): InstallmentRow[]
     .all(saleId) as RawInstallment[];
   return rows.map(toInstallment);
 }
-
-export function updateInstallment(
-  db: Db,
-  id: number,
-  patch: { dueDate: IsoDate; amount: number },
-): void {
-  db.prepare('UPDATE installments SET due_date = ?, amount = ? WHERE id = ?').run(
-    patch.dueDate,
-    patch.amount,
-    id,
-  );
-}

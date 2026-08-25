@@ -32,7 +32,6 @@ export interface InstallmentView {
 
 export interface AccountSummary {
   installments: InstallmentView[];
-  scheduleTotal: number;
   totalAllocated: number;
   outstanding: number;
   unappliedCredit: number;
@@ -90,14 +89,12 @@ export function deriveAccount(input: DeriveAccountInput): AccountSummary {
     };
   });
 
-  const scheduleTotal = sumRupees(views.map((v) => v.amount));
   const totalAllocated = sumRupees(views.map((v) => Math.min(v.allocated, v.amount)));
   const outstanding = sumRupees(views.map((v) => v.shortfall));
   const missedCount = views.filter((v) => v.status === 'overdue').length;
 
   return {
     installments: views,
-    scheduleTotal,
     totalAllocated,
     outstanding,
     unappliedCredit,

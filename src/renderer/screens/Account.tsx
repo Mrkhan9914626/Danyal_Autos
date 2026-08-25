@@ -46,9 +46,6 @@ function Person({ role, person }: { role: string; person: PersonRow | null }): J
 
 export function Account({ saleId }: { saleId: number }): JSX.Element {
   const [view, setView] = useState<AccountView | null>(null);
-  const [editing, setEditing] = useState<number | null>(null);
-  const [draftDate, setDraftDate] = useState('');
-  const [draftAmount, setDraftAmount] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [calls, setCalls] = useState<CallRow[]>([]);
   const [history, setHistory] = useState<CustomerHistory | null>(null);
@@ -75,24 +72,6 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
 
   if (!view) {
     return <p className={error ? 'error' : 'empty'}>{error ?? 'Loading…'}</p>;
-  }
-
-  const isMuddat = view.sale.type === 'muddat';
-  const scheduleMismatch = isMuddat && view.scheduleTotal !== view.sale.openingBaqaya;
-
-  async function saveRow(installmentId: number): Promise<void> {
-    try {
-      await api.editInstallment({
-        installmentId,
-        dueDate: draftDate,
-        amount: Number(draftAmount),
-      });
-      setEditing(null);
-      setError(null);
-      await reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
   }
 
   async function saveExtension(installmentId: number): Promise<void> {
@@ -180,12 +159,6 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
             Credit in hand: <Money amount={view.unappliedCredit} />
           </p>
         )}
-        {scheduleMismatch && (
-          <p className="error">
-            Schedule total (Rs {view.scheduleTotal.toLocaleString('en-PK')}) differs from
-            Baqaya Raqam (Rs {view.sale.openingBaqaya.toLocaleString('en-PK')}).
-          </p>
-        )}
       </div>
 
       {view.installments.length > 0 && (
@@ -198,7 +171,6 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                 <th className="num">Amount</th><th className="num">Paid</th>
                 <th className="num">Shortfall</th><th>Status</th>
                 <th />
-                {isMuddat && <th />}
               </tr>
             </thead>
             <tbody>
@@ -206,30 +178,10 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                 <tr key={row.id}>
                   <td>{row.number}</td>
                   <td>
-                    {editing === row.id ? (
-                      <DateInput
-                        aria-label={`Due date for installment ${row.number}`}
-                        value={draftDate}
-                        onChange={setDraftDate}
-                      />
-                    ) : (
-                      <>
-                        {row.effectiveDueDate}
-                        {row.isExtended && <span className="field-hint"> (extended)</span>}
-                      </>
-                    )}
+                    {row.effectiveDueDate}
+                    {row.isExtended && <span className="field-hint"> (extended)</span>}
                   </td>
-                  <td className="num">
-                    {editing === row.id ? (
-                      <input
-                        aria-label={`Amount for installment ${row.number}`}
-                        value={draftAmount}
-                        onChange={(e) => setDraftAmount(e.target.value)}
-                      />
-                    ) : (
-                      <Money amount={row.amount} />
-                    )}
-                  </td>
+                  <td className="num"><Money amount={row.amount} /></td>
                   <td className="num"><Money amount={row.allocated} /></td>
                   <td className="num">
                     {row.shortfall > 0 ? <Money amount={row.shortfall} /> : '—'}
@@ -240,23 +192,6 @@ export function Account({ saleId }: { saleId: number }): JSX.Element {
                       <button onClick={() => setExtending(row.id)}>Extend</button>
                     )}
                   </td>
-                  {isMuddat && (
-                    <td>
-                      {editing === row.id ? (
-                        <button onClick={() => void saveRow(row.id)}>Save</button>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            setEditing(row.id);
-                            setDraftDate(row.dueDate);
-                            setDraftAmount(String(row.amount));
-                          }}
-                        >
-                          Edit
-                        </button>
-                      )}
-                    </td>
-                  )}
                 </tr>
               ))}
             </tbody>

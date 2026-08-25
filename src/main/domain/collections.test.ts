@@ -29,7 +29,6 @@ function installment(
 function account(overrides: Partial<AccountSummary> = {}): AccountSummary {
   return {
     installments: [],
-    scheduleTotal: 0,
     totalAllocated: 0,
     outstanding: 0,
     unappliedCredit: 0,
@@ -50,6 +49,7 @@ function candidate(
   return {
     saleId,
     khataNumber: String(1000 + saleId),
+    saleType: 'installment',
     customerName: name,
     customerPhone: '0300-1234567',
     account: acc,
@@ -170,6 +170,20 @@ describe('buildCollections', () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0].isDismissed).toBe(true);
+  });
+
+  it('carries the sale type through, so the panel can tell installment from muddat', () => {
+    const acc = account({
+      installments: [installment(1, '2026-11-05', 8500, 0, 'overdue')],
+      outstanding: 8500,
+      missedCount: 1,
+    });
+    const rows = buildCollections(
+      [candidate(1, 'Muddat Sahib', acc, { saleType: 'muddat' })],
+      TODAY,
+    );
+
+    expect(rows[0].saleType).toBe('muddat');
   });
 
   it('carries the last contact date through', () => {

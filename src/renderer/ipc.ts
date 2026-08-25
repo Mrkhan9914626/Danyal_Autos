@@ -33,7 +33,6 @@ export interface ShowroomApi {
   customerHistory(payload: { personId: number }): Promise<CustomerHistory>;
 
   createSale(payload: CreateSaleInput): Promise<CreateSaleResult>;
-  editInstallment(payload: { installmentId: number; dueDate: string; amount: number }): Promise<void>;
 
   recordPayment(payload: {
     saleId: number; amount: number; method: PaymentMethod; notes?: string | null;
@@ -75,8 +74,31 @@ declare global {
   }
 }
 
+/**
+ * `ipcRenderer.invoke` wraps whatever the main process throws as
+ * `Error invoking remote method '<channel>': Error: <message>` — Electron's
+ * own framing, not ours, and it swamps the human-readable message the main
+ * process handler already built. Strip it so every screen's `err.message`
+ * is what the handler actually said.
+ */
+const IPC_ERROR_PREFIX = /^Error invoking remote method '[^']*': (?:Error: )?/;
+
+function unwrapIpcError(err: unknown): Error {
+  if (err instanceof Error) {
+    const message = err.message.replace(IPC_ERROR_PREFIX, '');
+    return message === err.message ? err : new Error(message);
+  }
+  return new Error(String(err));
+}
+
 export const api: ShowroomApi = new Proxy({} as ShowroomApi, {
   get(target, prop) {
-    return (window.showroom as any)[prop];
+    const method = (window.showroom as any)[prop];
+    if (typeof method !== 'function') return method;
+
+    return (...args: unknown[]) =>
+      (method(...args) as Promise<unknown>).catch((err: unknown) => {
+        throw unwrapIpcError(err);
+      });
   },
 });

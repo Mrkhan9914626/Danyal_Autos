@@ -112,10 +112,6 @@ describe('deriveAccount defaulters', () => {
 });
 
 describe('deriveAccount balances', () => {
-  it('sums the schedule', () => {
-    expect(deriveAccount(input()).scheduleTotal).toBe(42500);
-  });
-
   it('reports what is still outstanding', () => {
     expect(deriveAccount(input()).outstanding).toBe(22500);
   });

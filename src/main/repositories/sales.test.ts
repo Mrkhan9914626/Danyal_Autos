@@ -4,11 +4,7 @@ import { runMigrations } from '../db/migrations';
 import { insertPerson } from './people';
 import { insertMotorcycle } from './motorcycles';
 import { insertSale, findSaleById, findSaleByKhata, listSales, type NewSale } from './sales';
-import {
-  insertInstallments,
-  listInstallmentsBySale,
-  updateInstallment,
-} from './installments';
+import { insertInstallments, listInstallmentsBySale } from './installments';
 
 const NOW = '2026-08-22T10:00:00.000Z';
 let db: Db;
@@ -58,7 +54,13 @@ describe('sales repository', () => {
     expect(row.type).toBe('installment');
     expect(row.openingBaqaya).toBe(145000);
     expect(row.dueDay).toBe(5);
+    expect(row.chitReceived).toBe(false);
     expect(row.guarantorId).toBeNull();
+  });
+
+  it('stores whether the customer received their chit', () => {
+    const id = insertSale(db, sale({ chitReceived: true }), NOW);
+    expect(findSaleById(db, id)!.chitReceived).toBe(true);
   });
 
   it('stores a guarantor when given one', () => {
@@ -125,21 +127,5 @@ describe('installments repository', () => {
     expect(() =>
       insertInstallments(db, saleId, [{ number: 1, dueDate: '2026-10-05', amount: 8500 }]),
     ).toThrow(/UNIQUE constraint failed/);
-  });
-
-  it('edits one Muddat row without disturbing the others', () => {
-    const saleId = insertSale(db, sale({ type: 'muddat' }), NOW);
-    insertInstallments(db, saleId, [
-      { number: 1, dueDate: '2026-09-10', amount: 50000 },
-      { number: 2, dueDate: '2026-10-10', amount: 25000 },
-    ]);
-
-    const rows = listInstallmentsBySale(db, saleId);
-    updateInstallment(db, rows[1].id, { dueDate: '2026-11-25', amount: 15000 });
-
-    const updated = listInstallmentsBySale(db, saleId);
-    expect(updated[0]).toEqual(rows[0]);
-    expect(updated[1].dueDate).toBe('2026-11-25');
-    expect(updated[1].amount).toBe(15000);
   });
 });
