@@ -17,14 +17,33 @@ export function CompletedSales({
   onOpenAccount: (saleId: number) => void;
 }): JSX.Element {
   const [rows, setRows] = useState<CompletedSale[]>([]);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     void api.completedSales().then(setRows);
   }, []);
 
+  const q = query.trim().toLowerCase();
+  const visible = q
+    ? rows.filter((row) =>
+        [row.khataNumber, row.customerName, row.motorcycle, row.engineNo]
+          .join(' ')
+          .toLowerCase()
+          .includes(q),
+      )
+    : rows;
+
   return (
     <>
       <h2>Completed Sales</h2>
+
+      <input
+        className="filter-bar"
+        aria-label="Filter completed sales"
+        placeholder="Search by khata no, customer, motorcycle or engine no"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
 
       <div className="panel">
         <table>
@@ -37,7 +56,7 @@ export function CompletedSales({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {visible.map((row) => (
               <tr key={row.saleId}>
                 <td>{row.khataNumber}</td>
                 <td>{row.customerName}</td>
@@ -47,11 +66,11 @@ export function CompletedSales({
                 <td className="num"><Money amount={row.salePrice} /></td>
                 <td>{row.settledOn ?? '—'}</td>
                 <td>{row.chitStatus === 'received' ? 'Received' : 'Pending'}</td>
-                <td><button onClick={() => onOpenAccount(row.saleId)}>Open</button></td>
+                <td><button className="btn-outline btn-open" onClick={() => onOpenAccount(row.saleId)}>Open</button></td>
               </tr>
             ))}
-            {rows.length === 0 && (
-              <tr><td colSpan={9} className="empty">No completed sales yet.</td></tr>
+            {visible.length === 0 && (
+              <tr><td colSpan={9} className="empty">{q ? 'No matching completed sales.' : 'No completed sales yet.'}</td></tr>
             )}
           </tbody>
         </table>

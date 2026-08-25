@@ -12,6 +12,10 @@ const hits = [
   { entity: 'sale' as const, entityId: 1, saleId: 1, label: 'Khata 1042 — Ali Raza' },
 ];
 
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 const afterPayment = {
   paymentId: 9,
   receiptNo: 'R-0007',
@@ -52,8 +56,29 @@ describe('RecordPayment screen', () => {
 
     await waitFor(() => {
       expect(recordPayment).toHaveBeenCalledWith({
-        saleId: 1, amount: 8500, method: 'cash', notes: null,
+        saleId: 1, amount: 8500, method: 'cash', notes: null, paidOn: todayIso(),
       });
+    });
+  });
+
+  it('lets the payment date be backdated', async () => {
+    const recordPayment = vi.fn().mockResolvedValue(afterPayment);
+    installMockApi({ search: vi.fn().mockResolvedValue(hits), recordPayment });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+
+    const dateField = screen.getByLabelText('Date Received');
+    await userEvent.clear(dateField);
+    await userEvent.type(dateField, '2026-08-20');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+
+    await waitFor(() => {
+      expect(recordPayment).toHaveBeenCalledWith(
+        expect.objectContaining({ paidOn: '2026-08-20' }),
+      );
     });
   });
 
