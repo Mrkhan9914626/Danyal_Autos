@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { api } from '../ipc';
 import { Field } from '../components/Field';
+import { DateInput } from '../components/DateInput';
 import { ImageDrop } from '../components/ImageDrop';
 import type { MotorcycleRow } from '../../main/repositories/motorcycles';
 import type { PaymentMethod, SaleType } from '../../main/domain/types';
@@ -29,7 +30,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
   const [advance, setAdvance] = useState('');
   const [baqayaOverride, setBaqayaOverride] = useState<string | null>(null);
   const [firstDueDate, setFirstDueDate] = useState('');
-  const [dueDay, setDueDay] = useState('');
+  const [chitReceived, setChitReceived] = useState(false);
   const [installmentAmount, setInstallmentAmount] = useState('');
   const [installmentCount, setInstallmentCount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
@@ -52,7 +53,6 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
     if (!salePrice || Number(salePrice) <= 0) return 'Enter the sale price.';
     if (needsSchedule) {
       if (!firstDueDate) return 'Enter the first due date.';
-      if (!dueDay || Number(dueDay) < 1 || Number(dueDay) > 31) return 'Enter a due day between 1 and 31.';
       if (!installmentAmount && !installmentCount) return 'Enter an installment amount or a count.';
     }
     return null;
@@ -103,11 +103,11 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
         advanceAmount: type === 'cash' ? price : Number(advance) || 0,
         saleDate,
         method,
+        chitReceived,
         ...(needsSchedule
           ? {
               openingBaqaya: Number(baqaya),
               firstDueDate,
-              dueDay: Number(dueDay),
               ...(installmentAmount
                 ? { installmentAmount: Number(installmentAmount) }
                 : { installmentCount: Number(installmentCount) }),
@@ -129,7 +129,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
 
       <div className="panel">
         <h3>Customer</h3>
-        <div className="row">
+        <div className="field-row">
           <Field label="Customer Name">
             <input aria-label="Customer Name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
           </Field>
@@ -145,7 +145,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
 
       <div className="panel">
         <h3>Guarantor</h3>
-        <div className="row">
+        <div className="field-row">
           <Field label="Guarantor Name" hint="Leave blank if there is no guarantor.">
             <input aria-label="Guarantor Name" value={guarantorName} onChange={(e) => setGuarantorName(e.target.value)} />
           </Field>
@@ -161,7 +161,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
 
       <div className="panel">
         <h3>Sale</h3>
-        <div className="row">
+        <div className="field-row">
           <Field label="Sale Type">
             <select aria-label="Sale Type" value={type} onChange={(e) => setType(e.target.value as SaleType)}>
               <option value="cash">Cash</option>
@@ -183,11 +183,11 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
             <input aria-label="Khata Number" value={khataNumber} onChange={(e) => setKhataNumber(e.target.value)} />
           </Field>
           <Field label="Sale Date">
-            <input aria-label="Sale Date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} placeholder="2026-08-05" />
+            <DateInput aria-label="Sale Date" value={saleDate} onChange={setSaleDate} placeholder="2026-08-05" />
           </Field>
         </div>
 
-        <div className="row">
+        <div className="field-row">
           <Field label="Sale Price">
             <input aria-label="Sale Price" value={salePrice} onChange={(e) => { setSalePrice(e.target.value); setBaqayaOverride(null); }} />
           </Field>
@@ -208,24 +208,30 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
               <option value="other">Other</option>
             </select>
           </Field>
+          <Field label="Chit Received" hint="Did the customer receive their chit with this sale?">
+            <select
+              aria-label="Chit Received"
+              value={chitReceived ? 'yes' : 'no'}
+              onChange={(e) => setChitReceived(e.target.value === 'yes')}
+            >
+              <option value="no">No</option>
+              <option value="yes">Yes</option>
+            </select>
+          </Field>
+          {needsSchedule && (
+            <>
+              <Field label="First Due Date">
+                <DateInput aria-label="First Due Date" value={firstDueDate} onChange={setFirstDueDate} placeholder="2026-09-05" />
+              </Field>
+              <Field label="Installment Amount" hint="Or give a count instead.">
+                <input aria-label="Installment Amount" value={installmentAmount} onChange={(e) => setInstallmentAmount(e.target.value)} />
+              </Field>
+              <Field label="Number of Installments">
+                <input aria-label="Number of Installments" value={installmentCount} onChange={(e) => setInstallmentCount(e.target.value)} />
+              </Field>
+            </>
+          )}
         </div>
-
-        {needsSchedule && (
-          <div className="row">
-            <Field label="First Due Date">
-              <input aria-label="First Due Date" value={firstDueDate} onChange={(e) => setFirstDueDate(e.target.value)} placeholder="2026-09-05" />
-            </Field>
-            <Field label="Due Day">
-              <input aria-label="Due Day" value={dueDay} onChange={(e) => setDueDay(e.target.value)} placeholder="5" />
-            </Field>
-            <Field label="Installment Amount" hint="Or give a count instead.">
-              <input aria-label="Installment Amount" value={installmentAmount} onChange={(e) => setInstallmentAmount(e.target.value)} />
-            </Field>
-            <Field label="Number of Installments">
-              <input aria-label="Number of Installments" value={installmentCount} onChange={(e) => setInstallmentCount(e.target.value)} />
-            </Field>
-          </div>
-        )}
 
         <button className="primary" disabled={saving} onClick={() => void createSale()}>
           Create Sale
