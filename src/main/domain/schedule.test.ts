@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateScheduleByAmount, generateScheduleByCount } from './schedule';
+import { generateScheduleByAmount, generateScheduleByCount, scheduleFromRows } from './schedule';
 import { sumRupees } from './money';
 
 describe('generateScheduleByAmount', () => {
@@ -87,5 +87,58 @@ describe('generateScheduleByCount', () => {
     expect(() => generateScheduleByCount(145000, 0, '2026-09-05')).toThrow(
       'Installment count must be at least 1',
     );
+  });
+});
+
+describe('scheduleFromRows', () => {
+  it('sorts rows by due date and assigns sequential numbers, regardless of entry order', () => {
+    const rows = scheduleFromRows(
+      [
+        { dueDate: '2026-11-25', amount: 30000 },
+        { dueDate: '2026-09-10', amount: 50000 },
+        { dueDate: '2026-10-15', amount: 20000 },
+      ],
+      100000,
+    );
+
+    expect(rows).toEqual([
+      { number: 1, dueDate: '2026-09-10', amount: 50000 },
+      { number: 2, dueDate: '2026-10-15', amount: 20000 },
+      { number: 3, dueDate: '2026-11-25', amount: 30000 },
+    ]);
+  });
+
+  it('rejects a schedule whose total does not equal the baqaya', () => {
+    expect(() =>
+      scheduleFromRows(
+        [
+          { dueDate: '2026-09-10', amount: 50000 },
+          { dueDate: '2026-10-10', amount: 20000 },
+        ],
+        100000,
+      ),
+    ).toThrow('Schedule totals Rs 70,000 but the baqaya is Rs 100,000');
+  });
+
+  it('rejects a non-integer or non-positive installment amount', () => {
+    expect(() =>
+      scheduleFromRows([{ dueDate: '2026-09-10', amount: 1.5 }], 100000),
+    ).toThrow('Every installment amount must be at least 1 rupee');
+
+    expect(() =>
+      scheduleFromRows([{ dueDate: '2026-09-10', amount: 0 }], 100000),
+    ).toThrow('Every installment amount must be at least 1 rupee');
+  });
+
+  it('rejects an empty schedule', () => {
+    expect(() => scheduleFromRows([], 100000)).toThrow(
+      'A Muddat schedule needs at least one installment',
+    );
+  });
+
+  it('rejects a zero baqaya', () => {
+    expect(() =>
+      scheduleFromRows([{ dueDate: '2026-09-10', amount: 50000 }], 0),
+    ).toThrow('Baqaya Raqam must be at least 1 rupee');
   });
 });

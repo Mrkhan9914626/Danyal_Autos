@@ -1,5 +1,6 @@
 import type { IsoDate } from './types';
 import { monthlyDueDates } from './dates';
+import { sumRupees } from './money';
 
 export interface ScheduleRow {
   number: number;
@@ -68,4 +69,37 @@ export function generateScheduleByCount(
   const amounts = Array<number>(count - 1).fill(base);
   amounts.push(baqaya - base * (count - 1));
   return withDates(amounts, firstDueDate);
+}
+
+/**
+ * Muddat schedules are negotiated per customer, so every row is hand-entered
+ * rather than generated. Rows are sorted by due date before numbering so
+ * staff don't have to enter them in chronological order.
+ */
+export function scheduleFromRows(
+  rows: { dueDate: IsoDate; amount: number }[],
+  baqaya: number,
+): ScheduleRow[] {
+  assertBaqaya(baqaya);
+
+  if (rows.length === 0) {
+    throw new Error('A Muddat schedule needs at least one installment');
+  }
+  for (const row of rows) {
+    if (!Number.isInteger(row.amount) || row.amount < 1) {
+      throw new Error('Every installment amount must be at least 1 rupee');
+    }
+  }
+
+  const total = sumRupees(rows.map((row) => row.amount));
+  if (total !== baqaya) {
+    throw new Error(
+      `Schedule totals Rs ${total.toLocaleString('en-PK')} but the baqaya is Rs ${baqaya.toLocaleString('en-PK')}`,
+    );
+  }
+
+  const sorted = [...rows].sort((a, b) =>
+    a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0,
+  );
+  return sorted.map((row, i) => ({ number: i + 1, dueDate: row.dueDate, amount: row.amount }));
 }
