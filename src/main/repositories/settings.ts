@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   defaulter_threshold: '2',
   backup_folder: '',
   backup_retention: '60',
+  dashboard_password: '',
 };
 
 /** Insert-if-absent, so re-running never clobbers what the owner has set. */

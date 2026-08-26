@@ -100,6 +100,7 @@ export const settingKeySchema = z.enum([
   'defaulter_threshold',
   'backup_folder',
   'backup_retention',
+  'dashboard_password',
 ]);
 
 export const setSettingSchema = z
