@@ -5,9 +5,8 @@ import { appPaths } from './paths';
 import { createLogger, type Logger } from './logger';
 import { openDatabase, type Db } from './db/connection';
 import { runMigrations } from './db/migrations';
-import { getSetting, seedDefaultSettings } from './repositories/settings';
+import { seedDefaultSettings } from './repositories/settings';
 import { registerIpcHandlers } from './ipc';
-import { runBackup } from './services/backup';
 
 const isDev = !app.isPackaged;
 
@@ -66,16 +65,7 @@ app.whenReady().then(() => {
   }
 });
 
-app.on('window-all-closed', async () => {
-  // A safety net for the days nobody presses the Backup button.
-  try {
-    if (db && getSetting(db, 'backup_folder')) {
-      await runBackup(db, appPaths(app.getPath('userData')), new Date().toISOString());
-    }
-  } catch (err) {
-    logger?.error('backup on close failed', err);
-  }
-
+app.on('window-all-closed', () => {
   db?.close();
   app.quit();
 });
