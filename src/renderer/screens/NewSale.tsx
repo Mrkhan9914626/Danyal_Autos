@@ -15,11 +15,13 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
   const [customerName, setCustomerName] = useState('');
   const [customerCnic, setCustomerCnic] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
   const [customerImage, setCustomerImage] = useState<Uint8Array | null>(null);
 
   const [guarantorName, setGuarantorName] = useState('');
   const [guarantorCnic, setGuarantorCnic] = useState('');
   const [guarantorPhone, setGuarantorPhone] = useState('');
+  const [guarantorAddress, setGuarantorAddress] = useState('');
   const [guarantorImage, setGuarantorImage] = useState<Uint8Array | null>(null);
 
   const [type, setType] = useState<SaleType>('installment');
@@ -102,6 +104,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
         name: customerName.trim(),
         cnic: customerCnic.trim() || null,
         phone: customerPhone.trim() || null,
+        address: customerAddress.trim() || null,
       });
       if (customerImage) {
         await api.attachCnicImage({ personId: customerId, bytes: customerImage });
@@ -113,6 +116,7 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
           name: guarantorName.trim(),
           cnic: guarantorCnic.trim() || null,
           phone: guarantorPhone.trim() || null,
+          address: guarantorAddress.trim() || null,
         });
         if (guarantorImage) {
           await api.attachCnicImage({ personId: guarantorId, bytes: guarantorImage });
@@ -176,6 +180,9 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
           <Field label="Customer Phone">
             <input aria-label="Customer Phone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
           </Field>
+          <Field label="Customer Address">
+            <input aria-label="Customer Address" value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} />
+          </Field>
         </div>
         <ImageDrop personLabel="Customer" onBytes={setCustomerImage} />
       </div>
@@ -191,6 +198,9 @@ export function NewSale({ onCreated }: { onCreated: (saleId: number) => void }):
           </Field>
           <Field label="Guarantor Phone">
             <input aria-label="Guarantor Phone" value={guarantorPhone} onChange={(e) => setGuarantorPhone(e.target.value)} />
+          </Field>
+          <Field label="Guarantor Address">
+            <input aria-label="Guarantor Address" value={guarantorAddress} onChange={(e) => setGuarantorAddress(e.target.value)} />
           </Field>
         </div>
         {guarantorName.trim() && <ImageDrop personLabel="Guarantor" onBytes={setGuarantorImage} />}

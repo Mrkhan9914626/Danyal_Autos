@@ -136,6 +136,54 @@ describe('NewSale screen', () => {
     );
   });
 
+  it('sends the customer and guarantor address along with the rest of their details', async () => {
+    const createPerson = vi.fn()
+      .mockResolvedValueOnce(11) // customer
+      .mockResolvedValueOnce(12); // guarantor
+    const createSale = vi.fn().mockResolvedValue({ saleId: 5, khataNumber: '1042', advanceReceiptNo: 'R-0001' });
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createPerson, createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.type(screen.getByLabelText('Customer Address'), 'House 12, Model Town, Lahore');
+    await userEvent.type(screen.getByLabelText('Guarantor Name'), 'Guarantor Sahib');
+    await userEvent.type(screen.getByLabelText('Guarantor Address'), 'Street 4, Gulberg, Lahore');
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => {
+      expect(createPerson).toHaveBeenNthCalledWith(1,
+        expect.objectContaining({ address: 'House 12, Model Town, Lahore' }),
+      );
+    });
+    expect(createPerson).toHaveBeenNthCalledWith(2,
+      expect.objectContaining({ address: 'Street 4, Gulberg, Lahore' }),
+    );
+  });
+
+  it('sends a null address for customer and guarantor when left blank', async () => {
+    const createPerson = vi.fn()
+      .mockResolvedValueOnce(11)
+      .mockResolvedValueOnce(12);
+    const createSale = vi.fn().mockResolvedValue({ saleId: 5, khataNumber: '1042', advanceReceiptNo: 'R-0001' });
+    installMockApi({ listStock: vi.fn().mockResolvedValue(availableBikes), createPerson, createSale });
+    render(<NewSale onCreated={vi.fn()} />);
+    await screen.findByText(/Honda CD70/);
+
+    await fillCustomerAndBike();
+    await userEvent.type(screen.getByLabelText('Guarantor Name'), 'Guarantor Sahib');
+    await userEvent.selectOptions(screen.getByLabelText('Sale Type'), 'cash');
+    await userEvent.type(screen.getByLabelText('Sale Price'), '185000');
+    await userEvent.click(screen.getByRole('button', { name: 'Create Sale' }));
+
+    await waitFor(() => {
+      expect(createPerson).toHaveBeenNthCalledWith(1, expect.objectContaining({ address: null }));
+    });
+    expect(createPerson).toHaveBeenNthCalledWith(2, expect.objectContaining({ address: null }));
+  });
+
   it('sends chitReceived: true when the box is ticked', async () => {
     const createPerson = vi.fn().mockResolvedValue(11);
     const createSale = vi.fn().mockResolvedValue({
