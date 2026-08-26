@@ -76,10 +76,10 @@ describe('payments repository', () => {
 
     const payments = listPaymentsBySale(db, saleId);
     expect(payments).toHaveLength(1);
-    expect(payments[0].id).toBe(id);
-    expect(payments[0].receiptNo).toBe('R-0001');
-    expect(payments[0].kind).toBe('installment');
-    expect(payments[0].method).toBe('cash');
+    expect(payments[0]!.id).toBe(id);
+    expect(payments[0]!.receiptNo).toBe('R-0001');
+    expect(payments[0]!.kind).toBe('installment');
+    expect(payments[0]!.method).toBe('cash');
   });
 
   it('refuses a duplicate receipt number', () => {
@@ -105,13 +105,13 @@ describe('payments repository', () => {
       method: 'cash',
     });
     insertAllocations(db, paymentId, [
-      { installmentId: installmentIds[0], amount: 8500 },
-      { installmentId: installmentIds[1], amount: 3500 },
+      { installmentId: installmentIds[0]!, amount: 8500 },
+      { installmentId: installmentIds[1]!, amount: 3500 },
     ]);
 
     expect(allocatedByInstallmentId(db, saleId)).toEqual({
-      [installmentIds[0]]: 8500,
-      [installmentIds[1]]: 3500,
+      [installmentIds[0]!]: 8500,
+      [installmentIds[1]!]: 3500,
     });
   });
 
@@ -120,15 +120,15 @@ describe('payments repository', () => {
       saleId, receiptNo: 'R-0001', amount: 3000,
       paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
     });
-    insertAllocations(db, first, [{ installmentId: installmentIds[0], amount: 3000 }]);
+    insertAllocations(db, first, [{ installmentId: installmentIds[0]!, amount: 3000 }]);
 
     const second = insertPayment(db, {
       saleId, receiptNo: 'R-0002', amount: 5500,
       paidAt: '2026-09-20T11:00:00.000Z', kind: 'installment', method: 'cash',
     });
-    insertAllocations(db, second, [{ installmentId: installmentIds[0], amount: 5500 }]);
+    insertAllocations(db, second, [{ installmentId: installmentIds[0]!, amount: 5500 }]);
 
-    expect(allocatedByInstallmentId(db, saleId)[installmentIds[0]]).toBe(8500);
+    expect(allocatedByInstallmentId(db, saleId)[installmentIds[0]!]).toBe(8500);
   });
 
   it('reports unapplied credit separately from installment allocations', () => {
@@ -137,17 +137,17 @@ describe('payments repository', () => {
       paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
     });
     insertAllocations(db, paymentId, [
-      { installmentId: installmentIds[0], amount: 8500 },
-      { installmentId: installmentIds[1], amount: 8500 },
-      { installmentId: installmentIds[2], amount: 8500 },
+      { installmentId: installmentIds[0]!, amount: 8500 },
+      { installmentId: installmentIds[1]!, amount: 8500 },
+      { installmentId: installmentIds[2]!, amount: 8500 },
       { installmentId: null, amount: 4500 },
     ]);
 
     expect(unappliedCredit(db, saleId)).toBe(4500);
     expect(allocatedByInstallmentId(db, saleId)).toEqual({
-      [installmentIds[0]]: 8500,
-      [installmentIds[1]]: 8500,
-      [installmentIds[2]]: 8500,
+      [installmentIds[0]!]: 8500,
+      [installmentIds[1]!]: 8500,
+      [installmentIds[2]!]: 8500,
     });
   });
 
@@ -156,7 +156,7 @@ describe('payments repository', () => {
       saleId, receiptNo: 'R-0001', amount: 8500,
       paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
     });
-    insertAllocations(db, paymentId, [{ installmentId: installmentIds[0], amount: 8500 }]);
+    insertAllocations(db, paymentId, [{ installmentId: installmentIds[0]!, amount: 8500 }]);
 
     expect(unappliedCredit(db, saleId)).toBe(0);
   });
@@ -182,7 +182,7 @@ describe('payments repository', () => {
       saleId, receiptNo: 'R-0001', amount: 8500,
       paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
     });
-    insertAllocations(db, paymentId, [{ installmentId: installmentIds[0], amount: 8500 }]);
+    insertAllocations(db, paymentId, [{ installmentId: installmentIds[0]!, amount: 8500 }]);
 
     expect(earliestDueDateByPaymentId(db, saleId)).toEqual({ [paymentId]: '2026-09-05' });
   });
@@ -193,8 +193,8 @@ describe('payments repository', () => {
       paidAt: '2026-10-01T14:30:00.000Z', kind: 'installment', method: 'cash',
     });
     insertAllocations(db, paymentId, [
-      { installmentId: installmentIds[0], amount: 8500 },
-      { installmentId: installmentIds[1], amount: 8500 },
+      { installmentId: installmentIds[0]!, amount: 8500 },
+      { installmentId: installmentIds[1]!, amount: 8500 },
     ]);
 
     expect(earliestDueDateByPaymentId(db, saleId)[paymentId]).toBe('2026-09-05');
@@ -215,15 +215,15 @@ describe('payments repository', () => {
       saleId, receiptNo: 'R-0001', amount: 3000,
       paidAt: '2026-09-05T10:00:00.000Z', kind: 'installment', method: 'cash',
     });
-    insertAllocations(db, first, [{ installmentId: installmentIds[0], amount: 3000 }]);
+    insertAllocations(db, first, [{ installmentId: installmentIds[0]!, amount: 3000 }]);
 
     const second = insertPayment(db, {
       saleId, receiptNo: 'R-0002', amount: 12000,
       paidAt: '2026-09-20T10:00:00.000Z', kind: 'installment', method: 'cash',
     });
     insertAllocations(db, second, [
-      { installmentId: installmentIds[0], amount: 5500 },
-      { installmentId: installmentIds[1], amount: 6500 },
+      { installmentId: installmentIds[0]!, amount: 5500 },
+      { installmentId: installmentIds[1]!, amount: 6500 },
     ]);
 
     expect(allocationEventsBySale(db, saleId)).toEqual([

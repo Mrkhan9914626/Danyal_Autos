@@ -165,7 +165,7 @@ describe('Stock screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Batch' }));
 
     await waitFor(() => {
-      expect(addStockBatch.mock.calls[0][0].units).toHaveLength(1);
+      expect(addStockBatch.mock.calls[0]![0].units).toHaveLength(1);
     });
   });
 });

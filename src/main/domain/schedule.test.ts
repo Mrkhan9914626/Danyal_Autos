@@ -54,9 +54,9 @@ describe('generateScheduleByCount', () => {
   it('spreads the baqaya with the final row absorbing the difference', () => {
     const rows = generateScheduleByCount(145000, 18, '2026-09-05');
     expect(rows).toHaveLength(18);
-    expect(rows[0].amount).toBe(8055);
-    expect(rows[16].amount).toBe(8055);
-    expect(rows[17].amount).toBe(8065);
+    expect(rows[0]!.amount).toBe(8055);
+    expect(rows[16]!.amount).toBe(8055);
+    expect(rows[17]!.amount).toBe(8065);
   });
 
   it('always sums to the baqaya', () => {
@@ -68,7 +68,7 @@ describe('generateScheduleByCount', () => {
     // floor(10/9) = 1, so eight rows of 1 and a final row of 2.
     const rows = generateScheduleByCount(10, 9, '2026-09-05');
     expect(rows).toHaveLength(9);
-    expect(rows[8].amount).toBe(2);
+    expect(rows[8]!.amount).toBe(2);
     expect(rows.every((r) => r.amount > 0)).toBe(true);
   });
 

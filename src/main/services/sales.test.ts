@@ -50,7 +50,7 @@ beforeEach(() => {
     },
     [{ engineNo: 'ENG-1', chassisNo: 'CHS-1' }],
     NOW,
-  );
+  ) as [number];
 });
 
 describe('createSale — installment', () => {
@@ -69,23 +69,20 @@ describe('createSale — installment', () => {
     const rows = listInstallmentsBySale(db, saleId);
 
     expect(rows).toHaveLength(18);
-    expect(rows[0].amount).toBe(8500);
-    expect(rows[0].dueDate).toBe('2026-09-05');
+    expect(rows[0]!.amount).toBe(8500);
+    expect(rows[0]!.dueDate).toBe('2026-09-05');
     // 145,000 baqaya: 17 x 8,500 = 144,500, remainder 500.
-    expect(rows[17].amount).toBe(500);
+    expect(rows[17]!.amount).toBe(500);
   });
 
   it('generates the schedule from an installment count instead', () => {
-    const { saleId } = createSale(
-      db,
-      installmentSale({ installmentAmount: undefined, installmentCount: 18 }),
-      NOW,
-    );
+    const { installmentAmount, ...withCount } = installmentSale({ installmentCount: 18 });
+    const { saleId } = createSale(db, withCount, NOW);
     const rows = listInstallmentsBySale(db, saleId);
 
     expect(rows).toHaveLength(18);
-    expect(rows[0].amount).toBe(8055);
-    expect(rows[17].amount).toBe(8065);
+    expect(rows[0]!.amount).toBe(8055);
+    expect(rows[17]!.amount).toBe(8065);
   });
 
   it('records the advance as a payment with its own receipt number', () => {
@@ -94,9 +91,9 @@ describe('createSale — installment', () => {
 
     expect(advanceReceiptNo).toBe('R-0001');
     expect(payments).toHaveLength(1);
-    expect(payments[0].kind).toBe('advance');
-    expect(payments[0].amount).toBe(40000);
-    expect(payments[0].receiptNo).toBe('R-0001');
+    expect(payments[0]!.kind).toBe('advance');
+    expect(payments[0]!.amount).toBe(40000);
+    expect(payments[0]!.receiptNo).toBe('R-0001');
   });
 
   it('creates no advance payment when the advance is zero', () => {
@@ -123,17 +120,14 @@ describe('createSale — installment', () => {
     const hits = searchIndex(db, '1042');
 
     expect(hits).toHaveLength(1);
-    expect(hits[0].entity).toBe('sale');
+    expect(hits[0]!.entity).toBe('sale');
   });
 
   it('requires either an installment amount or a count', () => {
-    expect(() =>
-      createSale(
-        db,
-        installmentSale({ installmentAmount: undefined, installmentCount: undefined }),
-        NOW,
-      ),
-    ).toThrow('Supply either an installment amount or an installment count');
+    const { installmentAmount, installmentCount, ...withNeither } = installmentSale();
+    expect(() => createSale(db, withNeither, NOW)).toThrow(
+      'Supply either an installment amount or an installment count',
+    );
   });
 
   it('rejects supplying both an amount and a count', () => {
@@ -143,9 +137,10 @@ describe('createSale — installment', () => {
   });
 
   it('requires a first due date', () => {
-    expect(() =>
-      createSale(db, installmentSale({ firstDueDate: undefined }), NOW),
-    ).toThrow('An installment sale needs a first due date');
+    const { firstDueDate, ...withoutDueDate } = installmentSale();
+    expect(() => createSale(db, withoutDueDate, NOW)).toThrow(
+      'An installment sale needs a first due date',
+    );
   });
 
   it('leaves nothing behind when the khata number is already taken', () => {
@@ -162,11 +157,11 @@ describe('createSale — installment', () => {
     );
 
     expect(() =>
-      createSale(db, installmentSale({ motorcycleId: secondBike }), NOW),
+      createSale(db, installmentSale({ motorcycleId: secondBike! }), NOW),
     ).toThrow(/UNIQUE constraint failed/);
 
     // The second bike must still be available and no orphan payment created.
-    expect(findMotorcycleById(db, secondBike)!.stockStatus).toBe('available');
+    expect(findMotorcycleById(db, secondBike!)!.stockStatus).toBe('available');
     expect(listPaymentsBySale(db, 2)).toHaveLength(0);
   });
 
@@ -193,12 +188,12 @@ describe('createSale — installment', () => {
     setSetting(db, 'receipt_counter', '0');
 
     expect(() =>
-      createSale(db, installmentSale({ khataNumber: '1099', motorcycleId: secondBike }), NOW),
+      createSale(db, installmentSale({ khataNumber: '1099', motorcycleId: secondBike! }), NOW),
     ).toThrow(/UNIQUE constraint failed/);
 
     // Writes that had already succeeded inside the transaction must be undone.
     expect(findSaleByKhata(db, '1099')).toBeNull();
-    expect(findMotorcycleById(db, secondBike)!.stockStatus).toBe('available');
+    expect(findMotorcycleById(db, secondBike!)!.stockStatus).toBe('available');
   });
 });
 
@@ -224,8 +219,8 @@ describe('createSale — cash', () => {
 
     const payments = listPaymentsBySale(db, saleId);
     expect(payments).toHaveLength(1);
-    expect(payments[0].amount).toBe(185000);
-    expect(payments[0].kind).toBe('advance');
+    expect(payments[0]!.amount).toBe(185000);
+    expect(payments[0]!.kind).toBe('advance');
     expect(advanceReceiptNo).toBe('R-0001');
   });
 

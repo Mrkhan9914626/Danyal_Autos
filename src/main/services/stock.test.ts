@@ -126,7 +126,7 @@ describe('addMotorcycleBatch', () => {
 
     expect(searchIndex(db, 'ENG-9981')).toHaveLength(1);
     expect(searchIndex(db, 'CHS-4471')).toHaveLength(1);
-    expect(searchIndex(db, 'ENG-9981')[0].entity).toBe('motorcycle');
+    expect(searchIndex(db, 'ENG-9981')[0]!.entity).toBe('motorcycle');
   });
 });
 
@@ -153,7 +153,7 @@ describe('listStock', () => {
 
   it('drops a bike from the pending list once its chit arrives', () => {
     const [first] = listStock(db);
-    receiveChit(db, first.id);
+    receiveChit(db, first!.id);
 
     expect(listStock(db, { chitStatus: 'pending' })).toHaveLength(1);
     expect(listStock(db, { chitStatus: 'received' })).toHaveLength(1);

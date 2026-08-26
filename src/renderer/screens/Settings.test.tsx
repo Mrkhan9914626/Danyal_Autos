@@ -227,7 +227,7 @@ describe('Settings backup panel', () => {
 
     await waitFor(() => {
       expect(restoreBackup).toHaveBeenCalledWith({
-        snapshotFile: backedUp.snapshots[0].file,
+        snapshotFile: backedUp.snapshots[0]!.file,
       });
     });
   });

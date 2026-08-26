@@ -50,7 +50,7 @@ describe('a full showroom day', () => {
       {
         khataNumber: '1042',
         type: 'installment',
-        motorcycleId: bikeIds[0],
+        motorcycleId: bikeIds[0]!,
         customerId,
         guarantorId,
         salePrice: 185000,
@@ -71,7 +71,7 @@ describe('a full showroom day', () => {
     let account = getAccount(db, saleId, '2026-08-06');
     expect(account.installments).toHaveLength(3);
     expect(account.outstanding).toBe(25000);
-    expect(account.installments[2].amount).toBe(8000);
+    expect(account.installments[2]!.amount).toBe(8000);
 
     // 3. He pays the first installment in full, on time.
     const first = recordPayment(
@@ -80,7 +80,7 @@ describe('a full showroom day', () => {
       '2026-09-05',
     );
     expect(first.receiptNo).toBe('R-0002');
-    expect(first.account.installments[0].status).toBe('paid');
+    expect(first.account.installments[0]!.status).toBe('paid');
     expect(first.account.outstanding).toBe(16500);
 
     // 4. The second is only part paid, and then falls behind.
@@ -91,14 +91,14 @@ describe('a full showroom day', () => {
     );
 
     account = getAccount(db, saleId, '2026-10-05');
-    expect(account.installments[1].status).toBe('partial');
-    expect(account.installments[1].shortfall).toBe(5500);
+    expect(account.installments[1]!.status).toBe('partial');
+    expect(account.installments[1]!.shortfall).toBe(5500);
     expect(account.isDefaulter).toBe(false);
 
     // 5. By late November two installments are overdue — a defaulter.
     account = getAccount(db, saleId, '2026-11-25');
-    expect(account.installments[1].status).toBe('overdue');
-    expect(account.installments[2].status).toBe('overdue');
+    expect(account.installments[1]!.status).toBe('overdue');
+    expect(account.installments[2]!.status).toBe('overdue');
     expect(account.missedCount).toBe(2);
     expect(account.isDefaulter).toBe(true);
 
@@ -116,14 +116,14 @@ describe('a full showroom day', () => {
     expect(final.account.installments.every((i) => i.status === 'paid')).toBe(true);
 
     // 7. The chit finally arrives for the sold bike.
-    receiveChit(db, bikeIds[0]);
+    receiveChit(db, bikeIds[0]!);
     expect(listStock(db, { chitStatus: 'pending' })).toHaveLength(2);
 
     // 8. Every record is findable, and the ledger holds four payments.
-    expect(searchIndex(db, '1042')[0].saleId).toBe(saleId);
+    expect(searchIndex(db, '1042')[0]!.saleId).toBe(saleId);
     expect(searchIndex(db, '6110112345671')).toHaveLength(1);
     expect(searchIndex(db, 'ENG-1').length).toBeGreaterThan(0);
-    expect(searchIndex(db, 'R-0002')[0].saleId).toBe(saleId);
+    expect(searchIndex(db, 'R-0002')[0]!.saleId).toBe(saleId);
     expect(final.account.payments).toHaveLength(4);
   });
 
@@ -142,7 +142,7 @@ describe('a full showroom day', () => {
     const { saleId } = createSale(
       db,
       {
-        khataNumber: '1099', type: 'cash', motorcycleId, customerId,
+        khataNumber: '1099', type: 'cash', motorcycleId: motorcycleId!, customerId,
         salePrice: 185000, advanceAmount: 185000,
         saleDate: '2026-08-05', method: 'cash',
       },
@@ -153,7 +153,7 @@ describe('a full showroom day', () => {
     expect(account.installments).toHaveLength(0);
     expect(account.isComplete).toBe(true);
     expect(account.outstanding).toBe(0);
-    expect(account.payments[0].amount).toBe(185000);
+    expect(account.payments[0]!.amount).toBe(185000);
   });
 
   it('keeps a returning customer on one record across both purchases', () => {
@@ -174,7 +174,7 @@ describe('a full showroom day', () => {
     const firstSale = createSale(
       db,
       {
-        khataNumber: '2001', type: 'cash', motorcycleId: bikeIds[0], customerId,
+        khataNumber: '2001', type: 'cash', motorcycleId: bikeIds[0]!, customerId,
         salePrice: 185000, advanceAmount: 185000, saleDate: '2026-08-05', method: 'cash',
       },
       '2026-08-05T10:00:00.000Z',
@@ -182,7 +182,7 @@ describe('a full showroom day', () => {
     const secondSale = createSale(
       db,
       {
-        khataNumber: '2002', type: 'cash', motorcycleId: bikeIds[1], customerId,
+        khataNumber: '2002', type: 'cash', motorcycleId: bikeIds[1]!, customerId,
         salePrice: 185000, advanceAmount: 185000, saleDate: '2027-01-10', method: 'cash',
       },
       '2027-01-10T10:00:00.000Z',

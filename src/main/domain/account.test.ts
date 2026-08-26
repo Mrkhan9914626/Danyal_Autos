@@ -24,7 +24,7 @@ function input(overrides: Partial<DeriveAccountInput> = {}): DeriveAccountInput 
 describe('deriveAccount statuses', () => {
   it('marks a fully allocated installment Paid', () => {
     const account = deriveAccount(input());
-    expect(account.installments[0].status).toBe('paid');
+    expect(account.installments[0]!.status).toBe('paid');
   });
 
   it('marks a partly paid installment past its date Overdue, not Partial', () => {

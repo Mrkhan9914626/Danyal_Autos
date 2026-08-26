@@ -124,6 +124,6 @@ describe('people repository', () => {
 
     const missing = listPeopleMissingCnicImage(db);
     expect(missing).toHaveLength(1);
-    expect(missing[0].name).toBe('No Image');
+    expect(missing[0]!.name).toBe('No Image');
   });
 });

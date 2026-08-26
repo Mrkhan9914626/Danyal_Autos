@@ -198,9 +198,9 @@ describe('Account screen extensions and calls', () => {
 
   it('offers no extension on a paid installment', async () => {
     const view = accountView();
-    view.installments[0].status = 'paid';
-    view.installments[0].allocated = 8500;
-    view.installments[0].shortfall = 0;
+    view.installments[0]!.status = 'paid';
+    view.installments[0]!.allocated = 8500;
+    view.installments[0]!.shortfall = 0;
     installMockApi({ getAccount: vi.fn().mockResolvedValue(view) });
     render(<Account saleId={1} />);
     await screen.findByText('Khata 1042');
@@ -214,7 +214,7 @@ describe('Account screen extensions and calls', () => {
     render(<Account saleId={1} />);
     await screen.findByText('Khata 1042');
 
-    await userEvent.click(screen.getAllByRole('button', { name: 'Extend' })[1]);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Extend' })[1]!);
     await userEvent.type(screen.getByLabelText('New Due Date'), '2027-01-05');
     await userEvent.click(screen.getByRole('button', { name: 'Save Extension' }));
 
@@ -227,8 +227,8 @@ describe('Account screen extensions and calls', () => {
 
   it('marks an extended installment in the schedule', async () => {
     const view = accountView();
-    view.installments[1].isExtended = true;
-    view.installments[1].effectiveDueDate = '2026-11-20';
+    view.installments[1]!.isExtended = true;
+    view.installments[1]!.effectiveDueDate = '2026-11-20';
     installMockApi({ getAccount: vi.fn().mockResolvedValue(view) });
     render(<Account saleId={1} />);
 
@@ -266,7 +266,7 @@ describe('Account screen extensions and calls', () => {
     render(<Account saleId={1} />);
     await screen.findByText('Khata 1042');
 
-    await userEvent.click(screen.getAllByRole('button', { name: 'Extend' })[0]);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Extend' })[0]!);
     await userEvent.type(screen.getByLabelText('New Due Date'), '2026-01-01');
     await userEvent.click(screen.getByRole('button', { name: 'Save Extension' }));
 

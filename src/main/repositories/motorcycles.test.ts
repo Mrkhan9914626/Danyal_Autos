@@ -93,7 +93,7 @@ describe('motorcycles repository', () => {
 
     const pending = listMotorcycles(db, { chitStatus: 'pending' });
     expect(pending).toHaveLength(1);
-    expect(pending[0].engineNo).toBe('ENG-1');
+    expect(pending[0]!.engineNo).toBe('ENG-1');
   });
 
   it('lists everything when no filter is given', () => {

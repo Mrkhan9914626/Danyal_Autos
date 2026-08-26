@@ -81,8 +81,8 @@ describe('buildCollections', () => {
     const rows = buildCollections([candidate(1, 'Due Soon', acc)], TODAY);
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].bucket).toBe('dueSoon');
-    expect(rows[0].nextDueDate).toBe('2026-11-25');
+    expect(rows[0]!.bucket).toBe('dueSoon');
+    expect(rows[0]!.nextDueDate).toBe('2026-11-25');
   });
 
   it('counts nothing as due now when the date has not arrived', () => {
@@ -90,7 +90,7 @@ describe('buildCollections', () => {
       installments: [installment(1, '2026-11-25', 8500, 0, 'due')],
       outstanding: 8500,
     });
-    expect(buildCollections([candidate(1, 'Due Soon', acc)], TODAY)[0].amountDueNow).toBe(0);
+    expect(buildCollections([candidate(1, 'Due Soon', acc)], TODAY)[0]!.amountDueNow).toBe(0);
   });
 
   it('buckets an overdue account below the defaulter threshold as overdue', () => {
@@ -101,8 +101,8 @@ describe('buildCollections', () => {
     });
     const rows = buildCollections([candidate(1, 'One Behind', acc)], TODAY);
 
-    expect(rows[0].bucket).toBe('overdue');
-    expect(rows[0].amountDueNow).toBe(8500);
+    expect(rows[0]!.bucket).toBe('overdue');
+    expect(rows[0]!.amountDueNow).toBe(8500);
   });
 
   it('buckets a flagged account as a defaulter', () => {
@@ -117,8 +117,8 @@ describe('buildCollections', () => {
     });
     const rows = buildCollections([candidate(1, 'Defaulter', acc)], TODAY);
 
-    expect(rows[0].bucket).toBe('defaulter');
-    expect(rows[0].amountDueNow).toBe(14000);
+    expect(rows[0]!.bucket).toBe('defaulter');
+    expect(rows[0]!.amountDueNow).toBe(14000);
   });
 
   it('counts only what is due now, not the whole remaining balance', () => {
@@ -131,7 +131,7 @@ describe('buildCollections', () => {
       outstanding: 25500,
       missedCount: 1,
     });
-    expect(buildCollections([candidate(1, 'Partly Behind', acc)], TODAY)[0].amountDueNow).toBe(8500);
+    expect(buildCollections([candidate(1, 'Partly Behind', acc)], TODAY)[0]!.amountDueNow).toBe(8500);
   });
 
   it('respects an extension when deciding what is due now', () => {
@@ -154,7 +154,7 @@ describe('buildCollections', () => {
       outstanding: 17000,
       missedCount: 1,
     });
-    expect(buildCollections([candidate(1, 'Mixed', acc)], TODAY)[0].hasExtension).toBe(true);
+    expect(buildCollections([candidate(1, 'Mixed', acc)], TODAY)[0]!.hasExtension).toBe(true);
   });
 
   it('marks a dismissed account without removing it', () => {
@@ -169,7 +169,7 @@ describe('buildCollections', () => {
     );
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].isDismissed).toBe(true);
+    expect(rows[0]!.isDismissed).toBe(true);
   });
 
   it('carries the sale type through, so the panel can tell installment from muddat', () => {
@@ -183,7 +183,7 @@ describe('buildCollections', () => {
       TODAY,
     );
 
-    expect(rows[0].saleType).toBe('muddat');
+    expect(rows[0]!.saleType).toBe('muddat');
   });
 
   it('carries the last contact date through', () => {
@@ -197,7 +197,7 @@ describe('buildCollections', () => {
       TODAY,
     );
 
-    expect(rows[0].lastCalledOn).toBe('2026-11-18');
+    expect(rows[0]!.lastCalledOn).toBe('2026-11-18');
   });
 
   it('sorts defaulters first, then overdue, then due soon', () => {

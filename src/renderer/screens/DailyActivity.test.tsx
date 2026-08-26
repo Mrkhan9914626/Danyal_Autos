@@ -60,7 +60,7 @@ describe('DailyActivity screen', () => {
     // paidAt is a UTC instant; the screen renders it in the host's local
     // time (same convention as receiptTemplate.ts's formatWhen), so derive
     // the expected string the same way rather than assuming a UTC host.
-    const expectedTime = new Date(day.payments[0].paidAt).toLocaleTimeString('en-GB', {
+    const expectedTime = new Date(day.payments[0]!.paidAt).toLocaleTimeString('en-GB', {
       hour: '2-digit',
       minute: '2-digit',
     });

@@ -49,7 +49,7 @@ beforeEach(() => {
 describe('extensions repository', () => {
   it('grants an extension on one installment', () => {
     grantExtension(db, {
-      installmentId: installmentIds[0],
+      installmentId: installmentIds[0]!,
       newDueDate: '2026-09-25',
       reason: 'customer travelling',
       grantedOn: '2026-09-04',
@@ -57,31 +57,31 @@ describe('extensions repository', () => {
 
     const rows = listExtensionsBySale(db, saleId);
     expect(rows).toHaveLength(1);
-    expect(rows[0].newDueDate).toBe('2026-09-25');
-    expect(rows[0].reason).toBe('customer travelling');
+    expect(rows[0]!.newDueDate).toBe('2026-09-25');
+    expect(rows[0]!.reason).toBe('customer travelling');
   });
 
   it('maps extensions by installment id for the account view', () => {
     grantExtension(db, {
-      installmentId: installmentIds[1], newDueDate: '2026-10-20', grantedOn: '2026-10-04',
+      installmentId: installmentIds[1]!, newDueDate: '2026-10-20', grantedOn: '2026-10-04',
     });
 
     expect(extensionsByInstallmentId(db, saleId)).toEqual({
-      [installmentIds[1]]: '2026-10-20',
+      [installmentIds[1]!]: '2026-10-20',
     });
   });
 
   it('moves the date rather than stacking when re-extended', () => {
     grantExtension(db, {
-      installmentId: installmentIds[0], newDueDate: '2026-09-20', grantedOn: '2026-09-04',
+      installmentId: installmentIds[0]!, newDueDate: '2026-09-20', grantedOn: '2026-09-04',
     });
     grantExtension(db, {
-      installmentId: installmentIds[0], newDueDate: '2026-09-30', grantedOn: '2026-09-19',
+      installmentId: installmentIds[0]!, newDueDate: '2026-09-30', grantedOn: '2026-09-19',
     });
 
     const rows = listExtensionsBySale(db, saleId);
     expect(rows).toHaveLength(1);
-    expect(rows[0].newDueDate).toBe('2026-09-30');
+    expect(rows[0]!.newDueDate).toBe('2026-09-30');
   });
 
   it('returns an empty map for a sale with no extensions', () => {
@@ -109,7 +109,7 @@ describe('extensions repository', () => {
     insertInstallments(db, otherSale, [{ number: 1, dueDate: '2026-09-05', amount: 8500 }]);
 
     grantExtension(db, {
-      installmentId: installmentIds[0], newDueDate: '2026-09-25', grantedOn: '2026-09-04',
+      installmentId: installmentIds[0]!, newDueDate: '2026-09-25', grantedOn: '2026-09-04',
     });
 
     expect(extensionsByInstallmentId(db, otherSale)).toEqual({});

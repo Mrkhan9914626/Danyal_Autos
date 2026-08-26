@@ -44,7 +44,7 @@ beforeEach(() => {
   ({ saleId: behindSaleId } = createSale(
     db,
     {
-      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0],
+      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0]!,
       customerId: behindCustomer, salePrice: 185000, advanceAmount: 160000,
       saleDate: '2026-08-05', method: 'cash',
       firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
@@ -56,7 +56,7 @@ beforeEach(() => {
   ({ saleId: currentSaleId } = createSale(
     db,
     {
-      khataNumber: '1043', type: 'installment', motorcycleId: bikeIds[1],
+      khataNumber: '1043', type: 'installment', motorcycleId: bikeIds[1]!,
       customerId: goodCustomer, salePrice: 185000, advanceAmount: 176500,
       saleDate: '2026-08-05', method: 'cash',
       firstDueDate: '2026-12-05', dueDay: 5, installmentAmount: 8500,
@@ -70,20 +70,20 @@ describe('listCollections', () => {
     const rows = listCollections(db, TODAY);
 
     expect(rows).toHaveLength(1);
-    expect(rows[0].customerName).toBe('Behind Sahib');
-    expect(rows[0].khataNumber).toBe('1042');
+    expect(rows[0]!.customerName).toBe('Behind Sahib');
+    expect(rows[0]!.khataNumber).toBe('1042');
   });
 
   it('flags the behind account as a defaulter with what is owed now', () => {
     const [row] = listCollections(db, TODAY);
 
-    expect(row.bucket).toBe('defaulter');
-    expect(row.account.missedCount).toBe(3);
-    expect(row.amountDueNow).toBe(25000);
+    expect(row!.bucket).toBe('defaulter');
+    expect(row!.account.missedCount).toBe(3);
+    expect(row!.amountDueNow).toBe(25000);
   });
 
   it('carries the customer phone number for calling', () => {
-    expect(listCollections(db, TODAY)[0].customerPhone).toBe('0300-1111111');
+    expect(listCollections(db, TODAY)[0]!.customerPhone).toBe('0300-1111111');
   });
 
   it('picks up the paid-up account once its due date is near', () => {
@@ -103,11 +103,11 @@ describe('listCollections', () => {
 
   it('honours a raised defaulter threshold', () => {
     setSetting(db, 'defaulter_threshold', '5');
-    expect(listCollections(db, TODAY)[0].bucket).toBe('overdue');
+    expect(listCollections(db, TODAY)[0]!.bucket).toBe('overdue');
   });
 
   it('reports the sale type, so a muddat account can be told apart from an installment one', () => {
-    expect(listCollections(db, TODAY)[0].saleType).toBe('installment');
+    expect(listCollections(db, TODAY)[0]!.saleType).toBe('installment');
 
     const [bikeId] = addMotorcycleBatch(
       db,
@@ -119,7 +119,7 @@ describe('listCollections', () => {
     const { saleId: muddatSaleId } = createSale(
       db,
       {
-        khataNumber: '1044', type: 'muddat', motorcycleId: bikeId,
+        khataNumber: '1044', type: 'muddat', motorcycleId: bikeId!,
         customerId: muddatCustomer, salePrice: 185000, advanceAmount: 55000,
         saleDate: '2026-08-05', method: 'cash',
         installments: [
@@ -142,13 +142,13 @@ describe('grantInstallmentExtension', () => {
     const [first] = listInstallmentsBySale(db, behindSaleId);
     grantInstallmentExtension(
       db,
-      { installmentId: first.id, newDueDate: '2026-12-20', reason: 'crop money due' },
+      { installmentId: first!.id, newDueDate: '2026-12-20', reason: 'crop money due' },
       TODAY,
     );
 
     const [row] = listCollections(db, TODAY);
-    expect(row.account.missedCount).toBe(2);
-    expect(row.hasExtension).toBe(true);
+    expect(row!.account.missedCount).toBe(2);
+    expect(row!.hasExtension).toBe(true);
   });
 
   it('keeps the account visible while marking it extended', () => {
@@ -175,7 +175,7 @@ describe('grantInstallmentExtension', () => {
   it('rejects an extension earlier than the original due date', () => {
     const [first] = listInstallmentsBySale(db, behindSaleId);
     expect(() =>
-      grantInstallmentExtension(db, { installmentId: first.id, newDueDate: '2026-08-01' }, TODAY),
+      grantInstallmentExtension(db, { installmentId: first!.id, newDueDate: '2026-08-01' }, TODAY),
     ).toThrow('An extension must move the due date later');
   });
 
@@ -192,19 +192,19 @@ describe('logCollectionCall', () => {
 
     const calls = getCallHistory(db, behindSaleId);
     expect(calls).toHaveLength(1);
-    expect(calls[0].calledOn).toBe(TODAY);
-    expect(calls[0].outcome).toBe('promised');
+    expect(calls[0]!.calledOn).toBe(TODAY);
+    expect(calls[0]!.outcome).toBe('promised');
   });
 
   it('shows the last contact date on the panel', () => {
     logCollectionCall(db, { saleId: behindSaleId, outcome: 'no_answer' }, '2026-11-18');
     logCollectionCall(db, { saleId: behindSaleId, outcome: 'promised' }, TODAY);
 
-    expect(listCollections(db, TODAY)[0].lastCalledOn).toBe(TODAY);
+    expect(listCollections(db, TODAY)[0]!.lastCalledOn).toBe(TODAY);
   });
 
   it('shows no contact date before any call', () => {
-    expect(listCollections(db, TODAY)[0].lastCalledOn).toBeNull();
+    expect(listCollections(db, TODAY)[0]!.lastCalledOn).toBeNull();
   });
 });
 
@@ -217,15 +217,15 @@ describe('dismissCollectionAlert', () => {
     );
 
     const [row] = listCollections(db, TODAY);
-    expect(row.isDismissed).toBe(true);
-    expect(row.account.outstanding).toBe(25000);
-    expect(row.amountDueNow).toBe(25000);
+    expect(row!.isDismissed).toBe(true);
+    expect(row!.account.outstanding).toBe(25000);
+    expect(row!.amountDueNow).toBe(25000);
   });
 
   it('stops marking it dismissed once the date passes', () => {
     dismissCollectionAlert(db, { saleId: behindSaleId, until: '2026-11-30' }, TODAY);
 
-    expect(listCollections(db, '2026-12-01')[0].isDismissed).toBe(false);
+    expect(listCollections(db, '2026-12-01')[0]!.isDismissed).toBe(false);
   });
 
   it('rejects a dismissal date in the past', () => {

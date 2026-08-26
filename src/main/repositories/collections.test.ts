@@ -43,8 +43,8 @@ describe('collection calls', () => {
 
     const calls = listCallsBySale(db, saleId);
     expect(calls).toHaveLength(1);
-    expect(calls[0].outcome).toBe('promised');
-    expect(calls[0].notes).toBe('will pay Friday');
+    expect(calls[0]!.outcome).toBe('promised');
+    expect(calls[0]!.notes).toBe('will pay Friday');
   });
 
   it('lists calls newest first so the latest is on top', () => {

@@ -47,7 +47,7 @@ describe('the money view over a trading month', () => {
     const { saleId } = createSale(
       db,
       {
-        khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0], customerId,
+        khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0]!, customerId,
         salePrice: 185000, advanceAmount: 160000, saleDate: '2026-08-05', method: 'cash',
         firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
       },
@@ -65,7 +65,7 @@ describe('the money view over a trading month', () => {
     createSale(
       db,
       {
-        khataNumber: '1099', type: 'cash', motorcycleId: bikeIds[1], customerId,
+        khataNumber: '1099', type: 'cash', motorcycleId: bikeIds[1]!, customerId,
         salePrice: 185000, advanceAmount: 185000, saleDate: '2026-08-20', method: 'bank',
       },
       '2026-08-20T14:00:00.000Z',
@@ -123,7 +123,7 @@ describe('the money view over a trading month', () => {
     const { saleId } = createSale(
       db,
       {
-        khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0], customerId,
+        khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0]!, customerId,
         salePrice: 185000, advanceAmount: 160000, saleDate: '2026-08-05', method: 'cash',
         firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
       },
@@ -148,7 +148,7 @@ describe('the money view over a trading month', () => {
     const { saleId } = createSale(
       db,
       {
-        khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0], customerId,
+        khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0]!, customerId,
         salePrice: 185000, advanceAmount: 160000, saleDate: '2026-08-05', method: 'cash',
         firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
       },

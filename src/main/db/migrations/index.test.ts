@@ -11,10 +11,10 @@ function migrated() {
 }
 
 function tableNames(db: ReturnType<typeof openInMemoryDatabase>): string[] {
-  return db
+  return (db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-    .all()
-    .map((r: { name: string }) => r.name);
+    .all() as { name: string }[])
+    .map((r) => r.name);
 }
 
 describe('runMigrations', () => {
@@ -37,7 +37,9 @@ describe('runMigrations', () => {
 
   it('records the schema version', () => {
     const db = migrated();
-    const { user_version: version } = db.pragma('user_version', { simple: false })[0];
+    const [{ user_version: version }] = db.pragma('user_version', { simple: false }) as [
+      { user_version: number },
+    ];
     expect(version).toBe(CURRENT_VERSION);
   });
 

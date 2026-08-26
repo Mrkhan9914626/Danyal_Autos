@@ -367,7 +367,7 @@ describe('NewSale screen', () => {
     expect(screen.getByLabelText('Installment 2 Due Date')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Remove' })[0]).toBeEnabled();
 
-    await userEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
     expect(screen.queryByLabelText('Installment 2 Due Date')).not.toBeInTheDocument();
   });
 });

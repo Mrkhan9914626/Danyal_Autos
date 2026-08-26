@@ -39,7 +39,7 @@ beforeEach(() => {
   ({ saleId: installmentSaleId } = createSale(
     db,
     {
-      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0],
+      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0]!,
       customerId, salePrice: 185000, advanceAmount: 160000,
       saleDate: '2026-08-05', method: 'cash',
       firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
@@ -74,10 +74,10 @@ describe('getDayActivity', () => {
     );
 
     const [row] = getDayActivity(db, '2026-09-05').payments;
-    expect(row.customerName).toBe('Ali Raza');
-    expect(row.khataNumber).toBe('1042');
-    expect(row.receiptNo).toBe('R-0002');
-    expect(row.paidAt).toBe('2026-09-05T11:30:00.000Z');
+    expect(row!.customerName).toBe('Ali Raza');
+    expect(row!.khataNumber).toBe('1042');
+    expect(row!.receiptNo).toBe('R-0002');
+    expect(row!.paidAt).toBe('2026-09-05T11:30:00.000Z');
   });
 
   it('separates advance money from installment money', () => {
@@ -148,7 +148,7 @@ describe('listCompletedSales', () => {
     createSale(
       db,
       {
-        khataNumber: '1099', type: 'cash', motorcycleId: bikeIds[1], customerId,
+        khataNumber: '1099', type: 'cash', motorcycleId: bikeIds[1]!, customerId,
         salePrice: 185000, advanceAmount: 185000, saleDate: '2026-08-06', method: 'cash',
       },
       '2026-08-06T10:00:00.000Z',
@@ -156,8 +156,8 @@ describe('listCompletedSales', () => {
 
     const completed = listCompletedSales(db, '2026-08-06');
     expect(completed).toHaveLength(1);
-    expect(completed[0].khataNumber).toBe('1099');
-    expect(completed[0].type).toBe('cash');
+    expect(completed[0]!.khataNumber).toBe('1099');
+    expect(completed[0]!.type).toBe('cash');
   });
 
   it('leaves out an installment sale still carrying a balance', () => {
@@ -194,7 +194,7 @@ describe('listCompletedSales', () => {
       { saleId: installmentSaleId, amount: 25000, method: 'cash', paidAt: '2026-11-26T10:00:00.000Z' },
       '2026-11-26',
     );
-    setChitStatus(db, bikeIds[0], 'received');
+    setChitStatus(db, bikeIds[0]!, 'received');
 
     const row = listCompletedSales(db, '2026-11-26').find((s) => s.khataNumber === '1042')!;
     expect(row.chitStatus).toBe('received');

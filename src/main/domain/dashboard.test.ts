@@ -105,7 +105,7 @@ describe('computeDailyBreakdown', () => {
   });
 
   it('starts on the first of the month', () => {
-    expect(computeDailyBreakdown([], '2026-09')[0].date).toBe('2026-09-01');
+    expect(computeDailyBreakdown([], '2026-09')[0]!.date).toBe('2026-09-01');
   });
 
   it('shows zero on days with no collections', () => {
@@ -225,7 +225,7 @@ describe('computeCollectionsChart', () => {
     // 2026-09-15 is a Tuesday; its Monday-start week begins 2026-09-14.
     const bars = computeCollectionsChart(payments, 'week', '2026-09-15');
     expect(bars).toHaveLength(7);
-    expect(bars[0].key).toBe('2026-09-14');
+    expect(bars[0]!.key).toBe('2026-09-14');
     expect(bars.find((b) => b.key === '2026-09-15')!.value).toBe(65000);
   });
 

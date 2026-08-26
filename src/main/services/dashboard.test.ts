@@ -39,7 +39,7 @@ beforeEach(() => {
   ({ saleId: installmentSaleId } = createSale(
     db,
     {
-      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0], customerId,
+      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0]!, customerId,
       salePrice: 185000, advanceAmount: 160000, saleDate: '2026-08-05', method: 'cash',
       firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
     },
@@ -64,7 +64,7 @@ describe('getDashboard', () => {
     createSale(
       db,
       {
-        khataNumber: '1099', type: 'cash', motorcycleId: bikeIds[1], customerId,
+        khataNumber: '1099', type: 'cash', motorcycleId: bikeIds[1]!, customerId,
         salePrice: 185000, advanceAmount: 185000, saleDate: '2026-09-15', method: 'cash',
       },
       '2026-09-15T12:00:00.000Z',
@@ -80,7 +80,7 @@ describe('getDashboard', () => {
     createSale(
       db,
       {
-        khataNumber: '1099', type: 'cash', motorcycleId: bikeIds[1], customerId,
+        khataNumber: '1099', type: 'cash', motorcycleId: bikeIds[1]!, customerId,
         salePrice: 185000, advanceAmount: 185000, saleDate: '2026-09-15', method: 'cash',
       },
       '2026-09-15T12:00:00.000Z',

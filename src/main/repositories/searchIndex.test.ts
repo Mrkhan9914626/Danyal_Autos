@@ -36,8 +36,8 @@ describe('searchIndex', () => {
   it('finds a person by name', () => {
     const hits = searchIndex(db, 'Ali');
     expect(hits).toHaveLength(1);
-    expect(hits[0].label).toBe('Ali Raza');
-    expect(hits[0].entity).toBe('person');
+    expect(hits[0]!.label).toBe('Ali Raza');
+    expect(hits[0]!.entity).toBe('person');
   });
 
   it('is case insensitive', () => {
@@ -58,8 +58,8 @@ describe('searchIndex', () => {
 
   it('finds a motorcycle by engine number', () => {
     const hits = searchIndex(db, 'ENG-9981');
-    expect(hits[0].entity).toBe('motorcycle');
-    expect(hits[0].entityId).toBe(2);
+    expect(hits[0]!.entity).toBe('motorcycle');
+    expect(hits[0]!.entityId).toBe(2);
   });
 
   it('finds a motorcycle by chassis number', () => {
@@ -68,8 +68,8 @@ describe('searchIndex', () => {
 
   it('finds a sale by khata number and carries the sale id for navigation', () => {
     const hits = searchIndex(db, '1042');
-    expect(hits[0].entity).toBe('sale');
-    expect(hits[0].saleId).toBe(3);
+    expect(hits[0]!.entity).toBe('sale');
+    expect(hits[0]!.saleId).toBe(3);
   });
 
   it('returns nothing for a query that matches nothing', () => {
@@ -90,7 +90,7 @@ describe('searchIndex', () => {
     });
 
     expect(searchIndex(db, '0300-1234567')).toEqual([]);
-    expect(searchIndex(db, 'Khan')[0].label).toBe('Ali Raza Khan');
+    expect(searchIndex(db, 'Khan')[0]!.label).toBe('Ali Raza Khan');
   });
 
   it('returns one hit per entity even when several of its terms match', () => {

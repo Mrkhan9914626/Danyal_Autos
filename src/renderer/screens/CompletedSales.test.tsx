@@ -65,7 +65,7 @@ describe('CompletedSales screen', () => {
     installMockApi({ completedSales: vi.fn().mockResolvedValue(completed) });
     render(<CompletedSales onOpenAccount={onOpenAccount} />);
 
-    await userEvent.click((await screen.findAllByRole('button', { name: 'Open' }))[0]);
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Open' }))[0]!);
     expect(onOpenAccount).toHaveBeenCalledWith(1);
   });
 

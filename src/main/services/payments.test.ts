@@ -37,7 +37,7 @@ beforeEach(() => {
     {
       khataNumber: '1042',
       type: 'installment',
-      motorcycleId,
+      motorcycleId: motorcycleId!,
       customerId,
       salePrice: 185000,
       advanceAmount: 159500,
@@ -70,8 +70,8 @@ describe('recordPayment', () => {
     );
 
     const account = getAccount(db, saleId, TODAY);
-    expect(account.installments[0].status).toBe('paid');
-    expect(account.installments[1].status).toBe('overdue');
+    expect(account.installments[0]!.status).toBe('paid');
+    expect(account.installments[1]!.status).toBe('overdue');
     expect(account.outstanding).toBe(17000);
   });
 
@@ -82,9 +82,9 @@ describe('recordPayment', () => {
       TODAY,
     );
 
-    expect(account.installments[0].status).toBe('paid');
-    expect(account.installments[1].status).toBe('paid');
-    expect(account.installments[2].allocated).toBe(3000);
+    expect(account.installments[0]!.status).toBe('paid');
+    expect(account.installments[1]!.status).toBe('paid');
+    expect(account.installments[2]!.allocated).toBe(3000);
     expect(account.outstanding).toBe(5500);
   });
 
@@ -95,9 +95,9 @@ describe('recordPayment', () => {
       TODAY,
     );
 
-    expect(account.installments[0].allocated).toBe(3000);
-    expect(account.installments[0].shortfall).toBe(5500);
-    expect(account.installments[0].status).toBe('overdue');
+    expect(account.installments[0]!.allocated).toBe(3000);
+    expect(account.installments[0]!.shortfall).toBe(5500);
+    expect(account.installments[0]!.status).toBe('overdue');
   });
 
   it('records a surplus as unapplied credit', () => {
@@ -133,7 +133,7 @@ describe('recordPayment', () => {
 
     const hits = searchIndex(db, receiptNo);
     expect(hits).toHaveLength(1);
-    expect(hits[0].saleId).toBe(saleId);
+    expect(hits[0]!.saleId).toBe(saleId);
   });
 
   it('rejects a payment on an unknown sale and burns no receipt number', () => {
@@ -189,8 +189,8 @@ describe('getAccount', () => {
     const account = getAccount(db, saleId, TODAY);
 
     expect(account.payments).toHaveLength(1);
-    expect(account.payments[0].kind).toBe('advance');
-    expect(account.payments[0].amount).toBe(159500);
+    expect(account.payments[0]!.kind).toBe('advance');
+    expect(account.payments[0]!.amount).toBe(159500);
   });
 
   it('counts every overdue installment as a missed payment', () => {
@@ -209,9 +209,9 @@ describe('getAccount payment timing', () => {
   it('marks the advance as having no due date to judge, since it clears no installment', () => {
     const account = getAccount(db, saleId, TODAY);
 
-    expect(account.payments[0].kind).toBe('advance');
-    expect(account.payments[0].dueDate).toBeNull();
-    expect(account.payments[0].timing).toBeNull();
+    expect(account.payments[0]!.kind).toBe('advance');
+    expect(account.payments[0]!.dueDate).toBeNull();
+    expect(account.payments[0]!.timing).toBeNull();
   });
 
   it('marks a payment made on the due date as on time', () => {
@@ -262,11 +262,11 @@ describe('getAccount with extensions', () => {
   it('uses the extended date as the effective due date', () => {
     const [first] = listInstallmentsBySale(db, saleId);
     grantExtension(db, {
-      installmentId: first.id, newDueDate: '2026-12-20', grantedOn: '2026-09-04',
+      installmentId: first!.id, newDueDate: '2026-12-20', grantedOn: '2026-09-04',
     });
 
     const account = getAccount(db, saleId, TODAY);
-    const row = account.installments[0];
+    const row = account.installments[0]!;
 
     expect(row.effectiveDueDate).toBe('2026-12-20');
     expect(row.isExtended).toBe(true);
@@ -278,7 +278,7 @@ describe('getAccount with extensions', () => {
 
     const [first] = listInstallmentsBySale(db, saleId);
     grantExtension(db, {
-      installmentId: first.id, newDueDate: '2026-12-20', grantedOn: '2026-09-04',
+      installmentId: first!.id, newDueDate: '2026-12-20', grantedOn: '2026-09-04',
     });
 
     expect(getAccount(db, saleId, TODAY).missedCount).toBe(2);
@@ -287,10 +287,10 @@ describe('getAccount with extensions', () => {
   it('counts an extension whose new date has also passed', () => {
     const [first] = listInstallmentsBySale(db, saleId);
     grantExtension(db, {
-      installmentId: first.id, newDueDate: '2026-10-01', grantedOn: '2026-09-04',
+      installmentId: first!.id, newDueDate: '2026-10-01', grantedOn: '2026-09-04',
     });
 
-    expect(getAccount(db, saleId, TODAY).installments[0].status).toBe('overdue');
+    expect(getAccount(db, saleId, TODAY).installments[0]!.status).toBe('overdue');
     expect(getAccount(db, saleId, TODAY).missedCount).toBe(3);
   });
 });

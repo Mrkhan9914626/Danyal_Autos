@@ -44,10 +44,10 @@ describe('restoreSnapshot', () => {
     restoreSnapshot(paths, destination, snapshot.file);
 
     const restored = openDatabase(paths.dbFile);
-    const names = restored
+    const names = (restored
       .prepare('SELECT name FROM people ORDER BY id')
-      .all()
-      .map((r: { name: string }) => r.name);
+      .all() as { name: string }[])
+      .map((r) => r.name);
     restored.close();
 
     expect(names).toEqual(['Was Here']);

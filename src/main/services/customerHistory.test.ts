@@ -39,7 +39,7 @@ function firstSale(): number {
   return createSale(
     db,
     {
-      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0], customerId,
+      khataNumber: '1042', type: 'installment', motorcycleId: bikeIds[0]!, customerId,
       salePrice: 185000, advanceAmount: 160000, saleDate: '2026-08-05', method: 'cash',
       firstDueDate: '2026-09-05', dueDay: 5, installmentAmount: 8500,
     },
@@ -58,8 +58,8 @@ describe('getCustomerHistory', () => {
     const history = getCustomerHistory(db, customerId, '2026-09-06');
 
     expect(history.contracts).toHaveLength(1);
-    expect(history.contracts[0].khataNumber).toBe('1042');
-    expect(history.contracts[0].motorcycle).toBe('Honda CD70');
+    expect(history.contracts[0]!.khataNumber).toBe('1042');
+    expect(history.contracts[0]!.motorcycle).toBe('Honda CD70');
   });
 
   it('follows the person onto a second purchase', () => {
@@ -67,7 +67,7 @@ describe('getCustomerHistory', () => {
     createSale(
       db,
       {
-        khataNumber: '1043', type: 'cash', motorcycleId: bikeIds[1], customerId,
+        khataNumber: '1043', type: 'cash', motorcycleId: bikeIds[1]!, customerId,
         salePrice: 185000, advanceAmount: 185000, saleDate: '2027-01-10', method: 'cash',
       },
       '2027-01-10T10:00:00.000Z',
@@ -98,21 +98,21 @@ describe('getCustomerHistory', () => {
       db, { saleId, amount: 25000, method: 'cash', paidAt: '2026-09-05T10:00:00.000Z' }, '2026-09-05',
     );
 
-    expect(getCustomerHistory(db, customerId, '2026-09-06').contracts[0].isComplete).toBe(true);
+    expect(getCustomerHistory(db, customerId, '2026-09-06').contracts[0]!.isComplete).toBe(true);
   });
 
   it('counts installments that went overdue as late payments', () => {
     firstSale();
     // By 20 November all three installments have passed unpaid.
-    expect(getCustomerHistory(db, customerId, '2026-11-20').contracts[0].latePaymentCount).toBe(3);
+    expect(getCustomerHistory(db, customerId, '2026-11-20').contracts[0]!.latePaymentCount).toBe(3);
   });
 
   it('counts an extended installment as one that was chased', () => {
     const saleId = firstSale();
     const [first] = listInstallmentsBySale(db, saleId);
-    grantInstallmentExtension(db, { installmentId: first.id, newDueDate: '2027-06-05' }, '2026-09-04');
+    grantInstallmentExtension(db, { installmentId: first!.id, newDueDate: '2027-06-05' }, '2026-09-04');
 
-    const contract = getCustomerHistory(db, customerId, '2026-11-20').contracts[0];
+    const contract = getCustomerHistory(db, customerId, '2026-11-20').contracts[0]!;
     expect(contract.extensionCount).toBe(1);
     // Extended, so no longer overdue, but the extension itself is the record.
     expect(contract.latePaymentCount).toBe(2);
@@ -126,7 +126,7 @@ describe('getCustomerHistory', () => {
       db, { saleId, amount: 25000, method: 'cash', paidAt: '2026-11-20T10:00:00.000Z' }, '2026-11-20',
     );
 
-    const contract = getCustomerHistory(db, customerId, '2026-11-21').contracts[0];
+    const contract = getCustomerHistory(db, customerId, '2026-11-21').contracts[0]!;
     expect(contract.isComplete).toBe(true);
     expect(contract.latePaymentCount).toBe(3);
   });
@@ -154,7 +154,7 @@ describe('getCustomerHistory', () => {
     );
 
     const history = getCustomerHistory(db, customerId, '2027-03-02');
-    expect(history.contracts[0].isComplete).toBe(true);
+    expect(history.contracts[0]!.isComplete).toBe(true);
     expect(history.everDefaulted).toBe(true);
   });
 

@@ -116,8 +116,8 @@ describe('installments repository', () => {
 
     const rows = listInstallmentsBySale(db, saleId);
     expect(rows.map((r) => r.number)).toEqual([1, 2, 3]);
-    expect(rows[2].amount).toBe(5500);
-    expect(rows[0].saleId).toBe(saleId);
+    expect(rows[2]!.amount).toBe(5500);
+    expect(rows[0]!.saleId).toBe(saleId);
   });
 
   it('refuses two installments with the same number on one sale', () => {

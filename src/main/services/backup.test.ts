@@ -102,7 +102,7 @@ describe('getBackupStatus', () => {
 
     const status = getBackupStatus(db, '2026-08-23T10:00:00.000Z');
     expect(status.snapshots).toHaveLength(2);
-    expect(status.snapshots[0].takenAt).toBe('2026-08-23T10:00:00.000Z');
+    expect(status.snapshots[0]!.takenAt).toBe('2026-08-23T10:00:00.000Z');
   });
 
   it('carries the folder and retention through', () => {
@@ -122,10 +122,10 @@ describe('performRestore', () => {
     expect(result.restoredFrom).toBe(snapshot.file);
 
     const restored = openDatabase(paths.dbFile);
-    const names = restored
+    const names = (restored
       .prepare('SELECT name FROM people ORDER BY id')
-      .all()
-      .map((r: { name: string }) => r.name);
+      .all() as { name: string }[])
+      .map((r) => r.name);
     restored.close();
 
     expect(names).toEqual(['Was Here']);
