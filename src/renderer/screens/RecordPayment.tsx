@@ -8,11 +8,11 @@ import type { SearchHit } from '../../main/repositories/searchIndex';
 import type { PaymentMethod } from '../../main/domain/types';
 
 interface Confirmation {
+  paymentId: number;
   receiptNo: string;
   saleId: number;
   outstanding: number;
   isComplete: boolean;
-  printError: string | null;
 }
 
 export function RecordPayment({
@@ -30,6 +30,8 @@ export function RecordPayment({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [printError, setPrintError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!query.trim()) {
@@ -56,21 +58,13 @@ export function RecordPayment({
         paidOn,
       });
 
-      // The money is saved at this point. A printer failure must not read as
-      // a failed payment, so it is reported separately.
-      let printError: string | null = null;
-      try {
-        await api.printReceipt({ paymentId: result.paymentId });
-      } catch (err) {
-        printError = err instanceof Error ? err.message : String(err);
-      }
-
+      setPrintError(null);
       setConfirmation({
+        paymentId: result.paymentId,
         receiptNo: result.receiptNo,
         saleId: selected.saleId,
         outstanding: result.account.outstanding,
         isComplete: result.account.isComplete,
-        printError,
       });
       setAmount('');
       setNotes('');
@@ -79,6 +73,18 @@ export function RecordPayment({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function printReceipt(paymentId: number): Promise<void> {
+    setPrintError(null);
+    setPrinting(true);
+    try {
+      await api.printReceipt({ paymentId });
+    } catch (err) {
+      setPrintError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPrinting(false);
     }
   }
 
@@ -153,11 +159,14 @@ export function RecordPayment({
             Baqaya Raqam: <Money amount={confirmation.outstanding} />
             {confirmation.isComplete && <strong> — account settled</strong>}
           </p>
-          {confirmation.printError && (
-            <p className="error">
-              Payment saved, but the receipt did not print: {confirmation.printError}
-            </p>
-          )}
+          {printError && <p className="error">{printError}</p>}
+          <button
+            className="btn-outline"
+            disabled={printing}
+            onClick={() => void printReceipt(confirmation.paymentId)}
+          >
+            Print Receipt
+          </button>
           <button onClick={() => onOpenAccount(confirmation.saleId)}>Open Account</button>
         </div>
       )}

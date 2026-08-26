@@ -98,7 +98,7 @@ describe('RecordPayment screen', () => {
     expect(screen.getByText('Rs 92,500')).toBeInTheDocument();
   });
 
-  it('prints the receipt automatically', async () => {
+  it('does not print automatically after recording', async () => {
     const printReceipt = vi.fn().mockResolvedValue(undefined);
     installMockApi({
       search: vi.fn().mockResolvedValue(hits),
@@ -112,10 +112,29 @@ describe('RecordPayment screen', () => {
     await userEvent.type(screen.getByLabelText('Amount'), '8500');
     await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
 
+    expect(await screen.findByText(/R-0007/)).toBeInTheDocument();
+    expect(printReceipt).not.toHaveBeenCalled();
+  });
+
+  it('prints the receipt when the owner asks for it', async () => {
+    const printReceipt = vi.fn().mockResolvedValue(undefined);
+    installMockApi({
+      search: vi.fn().mockResolvedValue(hits),
+      recordPayment: vi.fn().mockResolvedValue(afterPayment),
+      printReceipt,
+    });
+    render(<RecordPayment onOpenAccount={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText('Find Account'), '1042');
+    await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
+    await userEvent.type(screen.getByLabelText('Amount'), '8500');
+    await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Print Receipt' }));
+
     await waitFor(() => expect(printReceipt).toHaveBeenCalledWith({ paymentId: 9 }));
   });
 
-  it('still reports success when printing fails', async () => {
+  it('reports an error when printing fails', async () => {
     installMockApi({
       search: vi.fn().mockResolvedValue(hits),
       recordPayment: vi.fn().mockResolvedValue(afterPayment),
@@ -127,10 +146,9 @@ describe('RecordPayment screen', () => {
     await userEvent.click(await screen.findByText('Khata 1042 — Ali Raza'));
     await userEvent.type(screen.getByLabelText('Amount'), '8500');
     await userEvent.click(screen.getByRole('button', { name: 'Record Payment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Print Receipt' }));
 
-    // The money is recorded; only the printout failed.
-    expect(await screen.findByText(/R-0007/)).toBeInTheDocument();
-    expect(screen.getByText(/No printer found/)).toBeInTheDocument();
+    expect(await screen.findByText(/No printer found/)).toBeInTheDocument();
   });
 
   it('lets the user choose a payment method', async () => {
