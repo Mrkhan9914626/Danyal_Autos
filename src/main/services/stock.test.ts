@@ -2,11 +2,24 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { openInMemoryDatabase, type Db } from '../db/connection';
 import { runMigrations } from '../db/migrations';
 import { searchIndex } from '../repositories/searchIndex';
-import { listMotorcycles } from '../repositories/motorcycles';
-import { addMotorcycleBatch, listStock, receiveChit, type SharedDetails } from './stock';
+import { findMotorcycleById, listMotorcycles } from '../repositories/motorcycles';
+import { findSaleById } from '../repositories/sales';
+import { listInstallmentsBySale } from '../repositories/installments';
+import { listPaymentsBySale } from '../repositories/payments';
+import { seedDefaultSettings } from '../repositories/settings';
+import {
+  addMotorcycleBatch,
+  listStock,
+  receiveChit,
+  removeMotorcycle,
+  type SharedDetails,
+} from './stock';
+import { createSale } from './sales';
+import { recordPayment } from './payments';
 import { createPerson, attachCnicImage, listPeopleNeedingCnicImage } from './people';
 
 const NOW = '2026-08-22T10:00:00.000Z';
+const TODAY = '2026-08-22';
 let db: Db;
 
 const shared: SharedDetails = {
@@ -21,6 +34,7 @@ const shared: SharedDetails = {
 beforeEach(() => {
   db = openInMemoryDatabase();
   runMigrations(db);
+  seedDefaultSettings(db);
 });
 
 describe('addMotorcycleBatch', () => {
@@ -175,5 +189,118 @@ describe('people service', () => {
 
     attachCnicImage(db, id, 'images/person-1.jpg');
     expect(listPeopleNeedingCnicImage(db)).toHaveLength(0);
+  });
+});
+
+describe('removeMotorcycle', () => {
+  function sellFirstBike(): { motorcycleId: number; saleId: number } {
+    const customerId = createPerson(db, { name: 'Ali Raza' }, NOW);
+    const [motorcycleId] = addMotorcycleBatch(
+      db,
+      shared,
+      [{ engineNo: 'ENG-1', chassisNo: 'CHS-1' }],
+      NOW,
+    ) as [number];
+
+    const { saleId } = createSale(
+      db,
+      {
+        khataNumber: 'K-1',
+        type: 'installment',
+        motorcycleId,
+        customerId,
+        guarantorId: null,
+        salePrice: 185000,
+        advanceAmount: 50000,
+        saleDate: '2026-08-05',
+        method: 'cash',
+        firstDueDate: '2026-09-05',
+        installmentCount: 5,
+      },
+      NOW,
+    );
+
+    return { motorcycleId, saleId };
+  }
+
+  it('erases an unsold motorcycle from stock', () => {
+    const [id] = addMotorcycleBatch(
+      db,
+      shared,
+      [{ engineNo: 'ENG-1', chassisNo: 'CHS-1' }],
+      NOW,
+    ) as [number];
+
+    removeMotorcycle(db, id);
+
+    expect(findMotorcycleById(db, id)).toBeNull();
+    expect(listStock(db)).toHaveLength(0);
+  });
+
+  it('stops the erased motorcycle matching a search for its engine number', () => {
+    const [id] = addMotorcycleBatch(
+      db,
+      shared,
+      [{ engineNo: 'ENG-1', chassisNo: 'CHS-1' }],
+      NOW,
+    ) as [number];
+    expect(searchIndex(db, 'ENG-1')).toHaveLength(1);
+
+    removeMotorcycle(db, id);
+
+    expect(searchIndex(db, 'ENG-1')).toHaveLength(0);
+  });
+
+  it('reports nothing erased alongside an unsold motorcycle', () => {
+    const [id] = addMotorcycleBatch(
+      db,
+      shared,
+      [{ engineNo: 'ENG-1', chassisNo: 'CHS-1' }],
+      NOW,
+    ) as [number];
+
+    expect(removeMotorcycle(db, id)).toEqual({ contractsDeleted: 0, paymentsDeleted: 0 });
+  });
+
+  it('takes the contract with it when the motorcycle was sold', () => {
+    const { motorcycleId, saleId } = sellFirstBike();
+
+    removeMotorcycle(db, motorcycleId);
+
+    expect(findSaleById(db, saleId)).toBeNull();
+    expect(listInstallmentsBySale(db, saleId)).toHaveLength(0);
+  });
+
+  /** Three payments, not two — the advance is banked as a payment of its own. */
+  it('takes every payment recorded against the contract', () => {
+    const { motorcycleId, saleId } = sellFirstBike();
+    recordPayment(db, { saleId, amount: 8500, method: 'cash', paidAt: NOW }, TODAY);
+    recordPayment(db, { saleId, amount: 8500, method: 'cash', paidAt: NOW }, TODAY);
+
+    const removed = removeMotorcycle(db, motorcycleId);
+
+    expect(removed).toEqual({ contractsDeleted: 1, paymentsDeleted: 3 });
+    expect(listPaymentsBySale(db, saleId)).toHaveLength(0);
+  });
+
+  it('stops the erased contract matching a search for its khata number', () => {
+    const { motorcycleId } = sellFirstBike();
+    expect(searchIndex(db, 'K-1')).toHaveLength(1);
+
+    removeMotorcycle(db, motorcycleId);
+
+    expect(searchIndex(db, 'K-1')).toHaveLength(0);
+  });
+
+  it('leaves the customer on file when their motorcycle is erased', () => {
+    const { motorcycleId } = sellFirstBike();
+
+    removeMotorcycle(db, motorcycleId);
+
+    expect(searchIndex(db, 'Ali Raza')).toHaveLength(1);
+  });
+
+  it('refuses a motorcycle that is not in stock', () => {
+    expect(() => removeMotorcycle(db, 999)).toThrow('Motorcycle 999 not found');
   });
 });

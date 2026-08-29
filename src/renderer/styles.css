@@ -55,6 +55,9 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
 th { color: var(--muted); font-weight: 600; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* A right-aligned figure ends hard against whatever column follows it, so the
+   next one asks for a little room of its own. */
+td.pad-left, th.pad-left { padding-left: 28px; }
 
 .field { display: block; margin-bottom: 12px; }
 .field-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
@@ -89,14 +92,26 @@ button.primary:disabled { opacity: 0.5; cursor: default; }
 .row { display: flex; gap: 14px; }
 .row > * { flex: 1; }
 .stock-filter-actions { flex: 0 0 auto; align-self: end; margin-bottom: 12px; margin-left: auto; }
+/* The box people actually reach for, so it takes twice a dropdown's width. */
+.stock-search { flex: 2; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.input-with-button { display: flex; gap: 8px; }
+.input-with-button input { flex: 1; }
 .imagedrop {
   border: 2px dashed var(--line); border-radius: 8px; padding: 14px;
   display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
   background: var(--bg);
 }
 .imagedrop-active { border-color: var(--accent); background: #eaf1fb; }
-.imagedrop-preview { max-height: 150px; border-radius: 4px; }
+.imagedrop-preview { display: block; max-height: 150px; border-radius: 4px; }
+.imagedrop-shot { position: relative; display: inline-block; }
+.imagedrop-remove {
+  position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; cursor: pointer; font-size: 12px; line-height: 1;
+  background: rgba(0, 0, 0, .6); color: #fff;
+}
+.imagedrop-remove:hover { background: var(--overdue); }
 h3 { margin: 0 0 12px; font-size: 15px; color: var(--muted); }
 
 .hit {
@@ -148,6 +163,8 @@ td button { margin-right: 5px; }
 .collections-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .collections-header h3 { margin: 0; }
 
+.collection-filters { display: flex; gap: 20px; flex-wrap: wrap; }
+
 .collection-cards { display: flex; flex-direction: column; gap: 12px; }
 .collection-card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
 .collection-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
@@ -167,6 +184,30 @@ td button { margin-right: 5px; }
 }
 .btn-outline:hover { background: var(--btn-color, var(--line)); color: #fff; }
 .btn-open { --btn-color: #1b64c4; }
+.btn-edit { --btn-color: #1b64c4; }
+.btn-delete { --btn-color: var(--overdue); }
+
+/* Sits under the chit lines in the motorcycle column, which are plain hints. */
+.btn-chit { margin-top: 6px; }
+.btn-outline:disabled { opacity: 0.5; cursor: default; }
+.btn-outline:disabled:hover { background: #fff; color: var(--btn-color, var(--text)); }
+
+/* Print Contract, Edit and Delete, kept together at the right of a screen heading. */
+.header-actions { display: flex; gap: 8px; }
+
+/* The customer and the guarantor are edited on one form, split by a rule. */
+.person-section + .person-section {
+  margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line);
+}
+.person-section-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+
+.button-row { display: flex; gap: 8px; align-items: center; }
+
+button.danger {
+  background: var(--overdue); color: #fff; border: 0; border-radius: 6px;
+  padding: 9px 16px; font-size: 14px; cursor: pointer;
+}
+button.danger:disabled { opacity: 0.5; cursor: default; }
 
 .mode-toggle { display: inline-flex; background: var(--bg); border-radius: 8px; padding: 3px; gap: 2px; }
 .mode-toggle-btn {
@@ -215,3 +256,13 @@ td button { margin-right: 5px; }
 }
 .chart-col:hover .chart-tooltip { opacity: 1; transform: translateX(-50%) translateY(0); }
 .chart-col:hover .chart-bar { opacity: .85; }
+
+/*
+ * The reason a screen failed to draw. Folded away by default — staff need the
+ * heading and the buttons; the message itself is for reading down the phone.
+ */
+.boundary-detail { margin-top: 14px; }
+.boundary-detail summary {
+  font-size: 13px; color: var(--muted); cursor: pointer; width: fit-content;
+}
+.boundary-detail .error { margin-top: 6px; font-family: Consolas, monospace; }

@@ -1,4 +1,4 @@
-import { mkdirSync, existsSync, statSync } from 'node:fs';
+import { mkdirSync, existsSync, statSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 
@@ -45,6 +45,15 @@ export async function storeCnicImage(
 
 export function resolveImagePath(dataDir: string, relativePath: string): string {
   return join(dataDir, ...relativePath.split('/'));
+}
+
+/**
+ * Used when a person is deleted, so their photo does not linger in the data
+ * directory. A file that is already gone is not an error — the record going
+ * away is what matters.
+ */
+export function deleteStoredImage(dataDir: string, relativePath: string): void {
+  rmSync(resolveImagePath(dataDir, relativePath), { force: true });
 }
 
 /** A missing image is normal, never an error — the screen shows a placeholder. */

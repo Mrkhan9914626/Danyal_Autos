@@ -44,3 +44,9 @@ export function listInstallmentsBySale(db: Db, saleId: number): InstallmentRow[]
     .all(saleId) as RawInstallment[];
   return rows.map(toInstallment);
 }
+
+/** Every installment in the database, for callers deriving accounts for every sale at once. */
+export function listAllInstallments(db: Db): InstallmentRow[] {
+  const rows = db.prepare('SELECT * FROM installments ORDER BY sale_id, number').all() as RawInstallment[];
+  return rows.map(toInstallment);
+}

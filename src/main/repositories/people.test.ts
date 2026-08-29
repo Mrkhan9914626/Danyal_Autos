@@ -6,6 +6,8 @@ import {
   findPersonById,
   findPersonByCnic,
   updatePersonImagePath,
+  updatePerson,
+  deletePerson,
   listPeople,
   listPeopleMissingCnicImage,
 } from './people';
@@ -45,10 +47,15 @@ function sale(customerId: number, guarantorId: number | null = null): number {
 
 describe('people repository', () => {
   it('inserts and reads back a person', () => {
-    const id = insertPerson(db, { name: 'Ali Raza', phone: '0300-1234567', cnic: '61101-1234567-1' }, NOW);
+    const id = insertPerson(
+      db,
+      { name: 'Ali Raza', fatherName: 'Rehmat Khan', phone: '0300-1234567', cnic: '61101-1234567-1' },
+      NOW,
+    );
     const person = findPersonById(db, id)!;
 
     expect(person.name).toBe('Ali Raza');
+    expect(person.fatherName).toBe('Rehmat Khan');
     expect(person.phone).toBe('0300-1234567');
     expect(person.cnic).toBe('61101-1234567-1');
     expect(person.cnicFrontPath).toBeNull();
@@ -59,6 +66,7 @@ describe('people repository', () => {
     const id = insertPerson(db, { name: 'Guarantor Sahib' }, NOW);
     const person = findPersonById(db, id)!;
 
+    expect(person.fatherName).toBeNull();
     expect(person.phone).toBeNull();
     expect(person.address).toBeNull();
     expect(person.cnic).toBeNull();
@@ -125,5 +133,61 @@ describe('people repository', () => {
     const missing = listPeopleMissingCnicImage(db);
     expect(missing).toHaveLength(1);
     expect(missing[0]!.name).toBe('No Image');
+  });
+
+  it('updates every editable field', () => {
+    const id = insertPerson(db, { name: 'Ali Raza', phone: '0300-1111111' }, NOW);
+    updatePerson(db, id, {
+      name: 'Ali Raza Khan',
+      fatherName: 'Rehmat Khan',
+      phone: '0301-2222222',
+      address: 'Model Town, Lahore',
+      cnic: '61101-1234567-1',
+      notes: 'Pays early',
+    });
+
+    const person = findPersonById(db, id)!;
+    expect(person.name).toBe('Ali Raza Khan');
+    expect(person.fatherName).toBe('Rehmat Khan');
+    expect(person.phone).toBe('0301-2222222');
+    expect(person.address).toBe('Model Town, Lahore');
+    expect(person.cnic).toBe('61101-1234567-1');
+    expect(person.notes).toBe('Pays early');
+  });
+
+  it('clears a field that is edited to null', () => {
+    const id = insertPerson(db, { name: 'Ali Raza', phone: '0300-1111111' }, NOW);
+    updatePerson(db, id, {
+      name: 'Ali Raza', fatherName: null, phone: null, address: null, cnic: null, notes: null,
+    });
+
+    expect(findPersonById(db, id)!.phone).toBeNull();
+  });
+
+  it('leaves the CNIC image and created date untouched when editing details', () => {
+    const id = insertPerson(db, { name: 'Ali Raza' }, NOW);
+    updatePersonImagePath(db, id, 'images/person-1.jpg');
+    updatePerson(db, id, {
+      name: 'Ali Raza Khan', fatherName: null, phone: null, address: null, cnic: null, notes: null,
+    });
+
+    const person = findPersonById(db, id)!;
+    expect(person.cnicFrontPath).toBe('images/person-1.jpg');
+    expect(person.createdAt).toBe(NOW);
+  });
+
+  it('deletes a person who is on no sale', () => {
+    const id = insertPerson(db, { name: 'Duplicate Entry' }, NOW);
+    deletePerson(db, id);
+
+    expect(findPersonById(db, id)).toBeNull();
+  });
+
+  it('refuses at the database level to delete a person attached to a sale', () => {
+    const id = insertPerson(db, { name: 'Ali Raza' }, NOW);
+    sale(id);
+
+    expect(() => deletePerson(db, id)).toThrow();
+    expect(findPersonById(db, id)).not.toBeNull();
   });
 });

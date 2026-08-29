@@ -10,16 +10,31 @@ export function ImageDrop({
   onBytes,
 }: {
   personLabel: string;
-  onBytes: (bytes: Uint8Array) => void;
+  onBytes: (bytes: Uint8Array | null) => void;
 }): JSX.Element {
   const [preview, setPreview] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   async function accept(file: File): Promise<void> {
     const buffer = await file.arrayBuffer();
-    setPreview(URL.createObjectURL(file));
+    setPreview((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return URL.createObjectURL(file);
+    });
     onBytes(new Uint8Array(buffer));
+  }
+
+  /** Undo a wrong picture — the same box goes back to accepting a new one. */
+  function clear(): void {
+    setPreview((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return null;
+    });
+    // Without this, re-picking the very same file fires no change event.
+    if (inputRef.current) inputRef.current.value = '';
+    onBytes(null);
   }
 
   useEffect(() => {
@@ -54,11 +69,23 @@ export function ImageDrop({
         }}
       >
         {preview ? (
-          <img src={preview} alt={`${personLabel} CNIC front`} className="imagedrop-preview" />
+          <div className="imagedrop-shot">
+            <img src={preview} alt={`${personLabel} CNIC front`} className="imagedrop-preview" />
+            <button
+              type="button"
+              className="imagedrop-remove"
+              aria-label={`Remove ${personLabel} CNIC Front`}
+              title="Remove image"
+              onClick={clear}
+            >
+              ✕
+            </button>
+          </div>
         ) : (
           <span className="field-hint">Drag an image here, paste with Ctrl+V, or</span>
         )}
         <input
+          ref={inputRef}
           type="file"
           accept="image/*"
           aria-label={`${personLabel} CNIC Front`}

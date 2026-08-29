@@ -4,6 +4,7 @@ import type { IsoTimestamp } from '../domain/types';
 export interface PersonRow {
   id: number;
   name: string;
+  fatherName: string | null;
   phone: string | null;
   address: string | null;
   cnic: string | null;
@@ -14,6 +15,7 @@ export interface PersonRow {
 
 export interface NewPerson {
   name: string;
+  fatherName?: string | null;
   phone?: string | null;
   address?: string | null;
   cnic?: string | null;
@@ -23,6 +25,7 @@ export interface NewPerson {
 interface RawPerson {
   id: number;
   name: string;
+  father_name: string | null;
   phone: string | null;
   address: string | null;
   cnic: string | null;
@@ -35,6 +38,7 @@ function toPerson(raw: RawPerson): PersonRow {
   return {
     id: raw.id,
     name: raw.name,
+    fatherName: raw.father_name,
     phone: raw.phone,
     address: raw.address,
     cnic: raw.cnic,
@@ -47,11 +51,12 @@ function toPerson(raw: RawPerson): PersonRow {
 export function insertPerson(db: Db, person: NewPerson, now: IsoTimestamp): number {
   const result = db
     .prepare(
-      `INSERT INTO people (name, phone, address, cnic, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO people (name, father_name, phone, address, cnic, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       person.name,
+      person.fatherName ?? null,
       person.phone ?? null,
       person.address ?? null,
       person.cnic ?? null,
@@ -71,6 +76,33 @@ export function findPersonByCnic(db: Db, cnic: string): PersonRow | null {
   return raw ? toPerson(raw) : null;
 }
 
+/** The details the owner may correct after the fact. The CNIC image is not among them. */
+export interface PersonEdit {
+  name: string;
+  fatherName: string | null;
+  phone: string | null;
+  address: string | null;
+  cnic: string | null;
+  notes: string | null;
+}
+
+export function updatePerson(db: Db, id: number, edit: PersonEdit): void {
+  db.prepare(
+    `UPDATE people
+     SET name = ?, father_name = ?, phone = ?, address = ?, cnic = ?, notes = ?
+     WHERE id = ?`,
+  ).run(edit.name, edit.fatherName, edit.phone, edit.address, edit.cnic, edit.notes, id);
+}
+
+/**
+ * Safe only once nothing references the person any more — `foreign_keys = ON`
+ * makes the database throw otherwise, which is the backstop behind the order
+ * the service deletes in.
+ */
+export function deletePerson(db: Db, id: number): void {
+  db.prepare('DELETE FROM people WHERE id = ?').run(id);
+}
+
 export function updatePersonImagePath(db: Db, id: number, relativePath: string): void {
   db.prepare('UPDATE people SET cnic_front_path = ? WHERE id = ?').run(relativePath, id);
 }
@@ -88,6 +120,12 @@ export function listPeople(db: Db): PersonRow[] {
        ORDER BY name`,
     )
     .all() as RawPerson[];
+  return rows.map(toPerson);
+}
+
+/** Every person in the database, customers and pure guarantors alike — for callers building several accounts at once. */
+export function listAllPeople(db: Db): PersonRow[] {
+  const rows = db.prepare('SELECT * FROM people').all() as RawPerson[];
   return rows.map(toPerson);
 }
 

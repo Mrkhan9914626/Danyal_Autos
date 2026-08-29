@@ -3,7 +3,7 @@ import type { PersonRow } from '../main/repositories/people';
 import type { SearchHit } from '../main/repositories/searchIndex';
 import type { AccountView, RecordPaymentResult } from '../main/services/payments';
 import type { CreateSaleInput, CreateSaleResult } from '../main/services/sales';
-import type { SharedDetails, StockUnit } from '../main/services/stock';
+import type { RemovedMotorcycle, SharedDetails, StockUnit } from '../main/services/stock';
 import type { ChitStatus, PaymentMethod, StockStatus } from '../main/domain/types';
 import type { CollectionRow } from '../main/domain/collections';
 import type { CallOutcome, CallRow } from '../main/repositories/collectionCalls';
@@ -18,12 +18,22 @@ export interface ShowroomApi {
   listStock(filter?: { stockStatus?: StockStatus; chitStatus?: ChitStatus }): Promise<MotorcycleRow[]>;
   addStockBatch(payload: { shared: SharedDetails; units: StockUnit[] }): Promise<number[]>;
   receiveChit(payload: { motorcycleId: number }): Promise<void>;
+  /** Carries the owner's Dashboard password; the main process judges it. */
+  deleteStock(payload: { motorcycleId: number; password: string }): Promise<RemovedMotorcycle>;
 
   createPerson(payload: {
-    name: string; phone?: string | null; address?: string | null;
+    name: string; fatherName?: string | null;
+    phone?: string | null; address?: string | null;
     cnic?: string | null; notes?: string | null;
   }): Promise<number>;
   getPerson(payload: { personId: number }): Promise<PersonRow | null>;
+  /** Both of these carry the owner's Dashboard password; the main process judges it. */
+  updatePerson(payload: {
+    personId: number; password: string; name: string;
+    fatherName?: string | null; phone?: string | null; address?: string | null;
+    cnic?: string | null; notes?: string | null;
+  }): Promise<void>;
+  deletePerson(payload: { personId: number; password: string }): Promise<void>;
   listPeople(): Promise<PersonRow[]>;
   peopleNeedingImage(): Promise<PersonRow[]>;
   attachCnicImage(payload: { personId: number; bytes: Uint8Array }): Promise<{
@@ -32,17 +42,25 @@ export interface ShowroomApi {
   customerHistory(payload: { personId: number }): Promise<CustomerHistory>;
 
   createSale(payload: CreateSaleInput): Promise<CreateSaleResult>;
+  /** Marks the chit handed to the customer after the sale was already made. */
+  receiveCustomerChit(payload: { saleId: number }): Promise<void>;
 
   recordPayment(payload: {
     saleId: number; amount: number; method: PaymentMethod; notes?: string | null;
-    paidOn?: string;
+    paidOn?: string; confirmOverpayment?: boolean;
   }): Promise<RecordPaymentResult>;
   getAccount(payload: { saleId: number }): Promise<AccountView>;
 
   search(payload: { query: string }): Promise<SearchHit[]>;
+  /** Search narrowed to accounts that can take a payment: no cash sales, no settled khatas. */
+  searchPayableAccounts(payload: { query: string }): Promise<SearchHit[]>;
 
   getSettings(): Promise<Record<string, string>>;
   setSetting(payload: { key: string; value: string }): Promise<void>;
+  /** Writes every entry in one transaction, so a bad field never leaves the rest half-saved. */
+  setManySettings(payload: { entries: { key: string; value: string }[] }): Promise<void>;
+  /** Opens a native folder picker; `path` is null if the dialog was cancelled. */
+  pickBackupFolder(): Promise<{ path: string | null }>;
 
   printReceipt(payload: { paymentId: number }): Promise<void>;
 
@@ -50,6 +68,10 @@ export interface ShowroomApi {
   grantExtension(payload: {
     installmentId: number; newDueDate: string; reason?: string | null;
   }): Promise<void>;
+  /** Moves every overdue installment on the sale at once; returns how many moved. */
+  extendOverdue(payload: {
+    saleId: number; newDueDate: string; reason?: string | null;
+  }): Promise<number>;
   logCall(payload: { saleId: number; outcome: CallOutcome; notes?: string | null }): Promise<number>;
   dismissAlert(payload: { saleId: number; until: string; reason?: string | null }): Promise<number>;
   callHistory(payload: { saleId: number }): Promise<CallRow[]>;

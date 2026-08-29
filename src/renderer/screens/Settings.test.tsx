@@ -34,8 +34,8 @@ describe('Settings screen', () => {
   });
 
   it('saves a changed showroom name', async () => {
-    const setSetting = vi.fn().mockResolvedValue(undefined);
-    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setSetting });
+    const setManySettings = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setManySettings });
     render(<Settings />);
 
     const name = await screen.findByLabelText('Showroom Name');
@@ -44,15 +44,39 @@ describe('Settings screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
 
     await waitFor(() => {
-      expect(setSetting).toHaveBeenCalledWith({
-        key: 'showroom_name', value: 'Danyal Motors & Sons',
+      expect(setManySettings).toHaveBeenCalledWith({
+        entries: expect.arrayContaining([
+          { key: 'showroom_name', value: 'Danyal Motors & Sons' },
+        ]),
       });
     });
   });
 
+  it('saves every editable field in one call', async () => {
+    const setManySettings = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setManySettings });
+    render(<Settings />);
+
+    await screen.findByLabelText('Showroom Name');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+
+    await waitFor(() => expect(setManySettings).toHaveBeenCalledTimes(1));
+    expect(setManySettings).toHaveBeenCalledWith({
+      entries: [
+        { key: 'showroom_name', value: settings.showroom_name },
+        { key: 'showroom_address', value: settings.showroom_address },
+        { key: 'showroom_phone', value: settings.showroom_phone },
+        { key: 'receipt_prefix', value: settings.receipt_prefix },
+        { key: 'defaulter_threshold', value: settings.defaulter_threshold },
+        { key: 'backup_folder', value: settings.backup_folder },
+        { key: 'backup_retention', value: settings.backup_retention },
+      ],
+    });
+  });
+
   it('saves a changed defaulter threshold', async () => {
-    const setSetting = vi.fn().mockResolvedValue(undefined);
-    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setSetting });
+    const setManySettings = vi.fn().mockResolvedValue(undefined);
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setManySettings });
     render(<Settings />);
 
     const threshold = await screen.findByLabelText('Defaulter Threshold');
@@ -61,7 +85,9 @@ describe('Settings screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
 
     await waitFor(() => {
-      expect(setSetting).toHaveBeenCalledWith({ key: 'defaulter_threshold', value: '3' });
+      expect(setManySettings).toHaveBeenCalledWith({
+        entries: expect.arrayContaining([{ key: 'defaulter_threshold', value: '3' }]),
+      });
     });
   });
 
@@ -83,10 +109,10 @@ describe('Settings screen', () => {
   });
 
   it('shows an error and does not confirm when saving fails', async () => {
-    const setSetting = vi.fn().mockRejectedValue(
+    const setManySettings = vi.fn().mockRejectedValue(
       new Error('Defaulter threshold must be a whole number of at least 1.'),
     );
-    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setSetting });
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), setManySettings });
     render(<Settings />);
 
     await screen.findByLabelText('Showroom Name');
@@ -96,6 +122,28 @@ describe('Settings screen', () => {
       await screen.findByText('Defaulter threshold must be a whole number of at least 1.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+  });
+
+  it('fills the backup folder from the picker', async () => {
+    const pickBackupFolder = vi.fn().mockResolvedValue({ path: 'D:\\Backups\\Showroom' });
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), pickBackupFolder });
+    render(<Settings />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose Folder…' }));
+
+    expect(await screen.findByLabelText('Backup Folder')).toHaveValue('D:\\Backups\\Showroom');
+  });
+
+  it('leaves the backup folder alone when the picker is cancelled', async () => {
+    const pickBackupFolder = vi.fn().mockResolvedValue({ path: null });
+    installMockApi({ getSettings: vi.fn().mockResolvedValue(settings), pickBackupFolder });
+    render(<Settings />);
+
+    const folder = await screen.findByLabelText('Backup Folder');
+    await userEvent.click(screen.getByRole('button', { name: 'Choose Folder…' }));
+
+    await waitFor(() => expect(pickBackupFolder).toHaveBeenCalled());
+    expect(folder).toHaveValue(settings.backup_folder);
   });
 });
 

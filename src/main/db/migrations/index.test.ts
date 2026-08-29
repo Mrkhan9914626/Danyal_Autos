@@ -3,6 +3,8 @@ import { openInMemoryDatabase } from '../connection';
 import { runMigrations, CURRENT_VERSION } from './index';
 import { up as migration001 } from './001_initial';
 import { up as migration002 } from './002_collections';
+import { up as migration003 } from './003_sale_chit_received';
+import { up as migration004 } from './004_person_father_name';
 
 function migrated() {
   const db = openInMemoryDatabase();
@@ -30,6 +32,11 @@ describe('runMigrations', () => {
       'people',
       'sales',
       'search_index',
+      'search_index_config',
+      'search_index_content',
+      'search_index_data',
+      'search_index_docsize',
+      'search_index_idx',
       'settings',
       'sqlite_sequence',
     ]);
@@ -105,12 +112,6 @@ describe('migration 002', () => {
     expect(names).toContain('extensions');
     expect(names).toContain('collection_calls');
     expect(names).toContain('dismissals');
-  });
-
-  it('reports schema version 3', () => {
-    expect(CURRENT_VERSION).toBe(3);
-    const db = migrated();
-    expect(db.pragma('user_version', { simple: true })).toBe(3);
   });
 
   it('allows only one extension per installment', () => {
@@ -195,5 +196,81 @@ describe('migration 003', () => {
     expect(
       (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'sales'").get() as { sql: string }).sql,
     ).toContain('chit_received');
+  });
+});
+
+describe('migration 004', () => {
+  it('leaves father_name null for a person recorded without one', () => {
+    const db = migrated();
+    db.prepare(
+      `INSERT INTO people (name, created_at) VALUES ('Ali','2026-08-01T10:00:00.000Z')`,
+    ).run();
+
+    const row = db
+      .prepare('SELECT father_name FROM people WHERE name = ?')
+      .get('Ali') as { father_name: string | null };
+    expect(row.father_name).toBeNull();
+  });
+
+  it('upgrades a version 3 database, keeping its people', () => {
+    const db = openInMemoryDatabase();
+    db.exec(migration001);
+    db.exec(migration002);
+    db.exec(migration003);
+    db.pragma('user_version = 3');
+    db.prepare(
+      `INSERT INTO people (name, created_at) VALUES ('Existing','2026-08-01T10:00:00.000Z')`,
+    ).run();
+
+    runMigrations(db);
+
+    expect(db.pragma('user_version', { simple: true })).toBe(CURRENT_VERSION);
+    expect(
+      db.prepare('SELECT father_name FROM people WHERE name = ?').get('Existing'),
+    ).toEqual({ father_name: null });
+  });
+});
+
+describe('migration 005', () => {
+  it('rebuilds search_index as an FTS5 table with a trigram tokenizer', () => {
+    const db = migrated();
+    const row = db
+      .prepare("SELECT sql FROM sqlite_master WHERE name = 'search_index'")
+      .get() as { sql: string };
+    expect(row.sql).toContain('USING fts5');
+    expect(row.sql).toContain("tokenize = 'trigram'");
+  });
+
+  it('upgrades a version 4 database, keeping its indexed rows searchable', () => {
+    const db = openInMemoryDatabase();
+    db.exec(migration001);
+    db.exec(migration002);
+    db.exec(migration003);
+    db.exec(migration004);
+    db.pragma('user_version = 4');
+    db.prepare(
+      `INSERT INTO search_index (entity, entity_id, sale_id, term, label)
+       VALUES ('person', 1, NULL, 'aliraza', 'Ali Raza')`,
+    ).run();
+
+    runMigrations(db);
+
+    expect(db.pragma('user_version', { simple: true })).toBe(CURRENT_VERSION);
+    expect(
+      db.prepare("SELECT label FROM search_index WHERE term LIKE '%liraz%'").all(),
+    ).toEqual([{ label: 'Ali Raza' }]);
+  });
+
+  it('answers a leading-wildcard LIKE query straight from the trigram index', () => {
+    const db = migrated();
+    db.prepare(
+      `INSERT INTO search_index (entity, entity_id, sale_id, term, label)
+       VALUES ('person', 1, NULL, 'aliraza', 'Ali Raza')`,
+    ).run();
+
+    const plan = db
+      .prepare("EXPLAIN QUERY PLAN SELECT label FROM search_index WHERE term LIKE '%liraz%'")
+      .all() as { detail: string }[];
+    expect(plan.some((p) => p.detail.includes('VIRTUAL TABLE INDEX'))).toBe(true);
   });
 });

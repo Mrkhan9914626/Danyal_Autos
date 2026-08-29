@@ -38,7 +38,9 @@ function row(overrides: Record<string, unknown> = {}) {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 beforeEach(() => {
@@ -219,9 +221,9 @@ describe('Collections screen', () => {
     });
   });
 
-  it('grants an extension on the next unpaid installment', async () => {
-    const grantExtension = vi.fn().mockResolvedValue(undefined);
-    installMockApi({ listCollections: vi.fn().mockResolvedValue([row()]), grantExtension });
+  it('extends the whole account, not just the first unpaid installment', async () => {
+    const extendOverdue = vi.fn().mockResolvedValue(2);
+    installMockApi({ listCollections: vi.fn().mockResolvedValue([row()]), extendOverdue });
     render(<Collections onOpenAccount={vi.fn()} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Extend' }));
@@ -230,10 +232,68 @@ describe('Collections screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Extension' }));
 
     await waitFor(() => {
-      expect(grantExtension).toHaveBeenCalledWith({
-        installmentId: 101, newDueDate: '2026-12-20', reason: 'crop money',
+      expect(extendOverdue).toHaveBeenCalledWith({
+        saleId: 1, newDueDate: '2026-12-20', reason: 'crop money',
       });
     });
+  });
+
+  it('tells the owner how many payments the extension will move', async () => {
+    installMockApi({
+      listCollections: vi.fn().mockResolvedValue([
+        row({
+          account: {
+            missedCount: 2, outstanding: 25500, isDefaulter: true, isComplete: false,
+            installments: [
+              {
+                id: 101, number: 1, dueDate: '2026-09-05', effectiveDueDate: '2026-09-05',
+                amount: 8500, allocated: 0, shortfall: 8500, status: 'overdue', isExtended: false,
+              },
+              {
+                id: 102, number: 2, dueDate: '2026-10-05', effectiveDueDate: '2026-10-05',
+                amount: 8500, allocated: 0, shortfall: 8500, status: 'overdue', isExtended: false,
+              },
+              {
+                id: 103, number: 3, dueDate: '2026-12-05', effectiveDueDate: '2026-12-05',
+                amount: 8500, allocated: 0, shortfall: 8500, status: 'due', isExtended: false,
+              },
+            ],
+          },
+        }),
+      ]),
+    });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Extend' }));
+    expect(
+      screen.getByText(/2 overdue payments will move to the new date/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Payments due later keep their own dates/)).toBeInTheDocument();
+  });
+
+  it('says the next payment will move when nothing is overdue', async () => {
+    installMockApi({
+      listCollections: vi.fn().mockResolvedValue([
+        row({
+          bucket: 'extended',
+          hasExtension: true,
+          account: {
+            missedCount: 0, outstanding: 8500, isDefaulter: false, isComplete: false,
+            installments: [
+              {
+                id: 101, number: 1, dueDate: '2026-09-05', effectiveDueDate: '2027-01-20',
+                amount: 8500, allocated: 0, shortfall: 8500, status: 'due', isExtended: true,
+              },
+            ],
+          },
+        }),
+      ]),
+    });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    await userEvent.click(await screen.findByLabelText('Show extended'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Extend' }));
+    expect(screen.getByText(/Nothing is overdue/)).toBeInTheDocument();
   });
 
   it('dismisses an alert', async () => {
@@ -285,7 +345,7 @@ describe('Collections screen', () => {
   it('shows the error when an extension is rejected', async () => {
     installMockApi({
       listCollections: vi.fn().mockResolvedValue([row()]),
-      grantExtension: vi.fn().mockRejectedValue(new Error('An extension must move the due date later')),
+      extendOverdue: vi.fn().mockRejectedValue(new Error('An extension must move the due date later')),
     });
     render(<Collections onOpenAccount={vi.fn()} />);
 
@@ -294,5 +354,37 @@ describe('Collections screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Extension' }));
 
     expect(await screen.findByText(/must move the due date later/)).toBeInTheDocument();
+  });
+
+  it('hides extended rows until the toggle is turned on', async () => {
+    installMockApi({
+      listCollections: vi.fn().mockResolvedValue([
+        row({
+          saleId: 2, customerName: 'Extended Sahib', bucket: 'extended',
+          hasExtension: true, amountDueNow: 0, nextDueDate: '2026-12-15',
+        }),
+      ]),
+    });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.queryByText('Extended Sahib')).not.toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByLabelText('Show extended'));
+    expect(await screen.findByText('Extended Sahib')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Extended' })).toBeInTheDocument();
+  });
+
+  it('shows the new due date on an extended account', async () => {
+    installMockApi({
+      listCollections: vi.fn().mockResolvedValue([
+        row({ bucket: 'extended', hasExtension: true, amountDueNow: 0, nextDueDate: '2026-12-15' }),
+      ]),
+    });
+    render(<Collections onOpenAccount={vi.fn()} />);
+
+    await userEvent.click(await screen.findByLabelText('Show extended'));
+    expect(await screen.findByText('2026-12-15')).toBeInTheDocument();
   });
 });

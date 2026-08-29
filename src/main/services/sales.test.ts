@@ -7,9 +7,10 @@ import { findSaleById, findSaleByKhata } from '../repositories/sales';
 import { listInstallmentsBySale } from '../repositories/installments';
 import { listPaymentsBySale } from '../repositories/payments';
 import { searchIndex } from '../repositories/searchIndex';
+import { findPersonById } from '../repositories/people';
 import { createPerson } from './people';
-import { addMotorcycleBatch } from './stock';
-import { createSale, type CreateSaleInput } from './sales';
+import { addMotorcycleBatch, receiveChit } from './stock';
+import { createSale, receiveCustomerChit, type CreateSaleInput } from './sales';
 
 const NOW = '2026-08-22T10:00:00.000Z';
 let db: Db;
@@ -158,7 +159,7 @@ describe('createSale — installment', () => {
 
     expect(() =>
       createSale(db, installmentSale({ motorcycleId: secondBike! }), NOW),
-    ).toThrow(/UNIQUE constraint failed/);
+    ).toThrow('Khata number "1042" is already in use.');
 
     // The second bike must still be available and no orphan payment created.
     expect(findMotorcycleById(db, secondBike!)!.stockStatus).toBe('available');
@@ -198,6 +199,19 @@ describe('createSale — installment', () => {
 });
 
 describe('createSale — cash', () => {
+  function cashSale(overrides: Partial<CreateSaleInput> = {}): CreateSaleInput {
+    return {
+      type: 'cash',
+      motorcycleId,
+      customerId,
+      salePrice: 185000,
+      advanceAmount: 185000,
+      saleDate: '2026-08-05',
+      method: 'cash',
+      ...overrides,
+    };
+  }
+
   it('records the full price as one advance payment and generates no schedule', () => {
     const { saleId, advanceReceiptNo } = createSale(
       db,
@@ -222,6 +236,73 @@ describe('createSale — cash', () => {
     expect(payments[0]!.amount).toBe(185000);
     expect(payments[0]!.kind).toBe('advance');
     expect(advanceReceiptNo).toBe('R-0001');
+  });
+
+  it('numbers a cash sale itself when the form sends none', () => {
+    const { khataNumber, saleId } = createSale(db, cashSale(), NOW);
+
+    expect(khataNumber).toBe('C-0001');
+    expect(findSaleById(db, saleId)!.khataNumber).toBe('C-0001');
+  });
+
+  it('counts on from the last cash sale', () => {
+    createSale(db, cashSale(), NOW);
+    const [secondBike] = addMotorcycleBatch(
+      db,
+      {
+        company: 'Honda', model: 'CD70', colour: 'Red',
+        costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+      },
+      [{ engineNo: 'ENG-2', chassisNo: 'CHS-2' }],
+      NOW,
+    ) as [number];
+
+    const { khataNumber } = createSale(db, cashSale({ motorcycleId: secondBike }), NOW);
+
+    expect(khataNumber).toBe('C-0002');
+  });
+
+  it('steps past a number the owner already typed into a credit sale', () => {
+    createSale(db, installmentSale({ khataNumber: 'C-0001' }), NOW);
+    const [secondBike] = addMotorcycleBatch(
+      db,
+      {
+        company: 'Honda', model: 'CD70', colour: 'Red',
+        costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+      },
+      [{ engineNo: 'ENG-2', chassisNo: 'CHS-2' }],
+      NOW,
+    ) as [number];
+
+    const { khataNumber } = createSale(db, cashSale({ motorcycleId: secondBike }), NOW);
+
+    expect(khataNumber).toBe('C-0002');
+  });
+
+  it('keeps a khata number the owner did supply', () => {
+    const { khataNumber } = createSale(db, cashSale({ khataNumber: '1050' }), NOW);
+
+    expect(khataNumber).toBe('1050');
+    expect(findSaleByKhata(db, '1050')).not.toBeNull();
+  });
+
+  it('burns no cash number when the sale fails to save', () => {
+    expect(() => createSale(db, cashSale({ motorcycleId: 9999 }), NOW)).toThrow();
+
+    const { khataNumber } = createSale(db, cashSale(), NOW);
+    expect(khataNumber).toBe('C-0001');
+  });
+
+  it('finds a cash sale by its generated number in search', () => {
+    createSale(db, cashSale(), NOW);
+
+    expect(searchIndex(db, 'C-0001').some((hit) => hit.entity === 'sale')).toBe(true);
+  });
+
+  it('rejects a credit sale with no khata number', () => {
+    expect(() =>
+      createSale(db, { ...installmentSale(), khataNumber: '  ' }, NOW),
+    ).toThrow('A credit sale needs a khata number');
   });
 
   it('rejects a cash sale whose advance does not equal the sale price', () => {
@@ -290,5 +371,243 @@ describe('createSale — muddat', () => {
     ).toThrow(
       'A Muddat sale takes an explicit installment schedule, not an amount, count or first due date',
     );
+  });
+});
+
+describe('receiveCustomerChit', () => {
+  const NOT_ARRIVED =
+    'The company chit for this motorcycle has not arrived yet, so it cannot be handed over.';
+
+  it('marks the chit received on a sale made without one', () => {
+    const { saleId } = createSale(db, installmentSale({ chitReceived: false }), NOW);
+    receiveChit(db, motorcycleId);
+
+    receiveCustomerChit(db, saleId);
+
+    expect(findSaleById(db, saleId)!.chitReceived).toBe(true);
+  });
+
+  it('stays received when marked a second time', () => {
+    const { saleId } = createSale(db, installmentSale(), NOW);
+    receiveChit(db, motorcycleId);
+
+    receiveCustomerChit(db, saleId);
+    receiveCustomerChit(db, saleId);
+
+    expect(findSaleById(db, saleId)!.chitReceived).toBe(true);
+  });
+
+  it("leaves the motorcycle's own chit from the company alone", () => {
+    const { saleId } = createSale(db, installmentSale(), NOW);
+    receiveChit(db, motorcycleId);
+
+    receiveCustomerChit(db, saleId);
+
+    expect(findMotorcycleById(db, motorcycleId)!.chitStatus).toBe('received');
+    expect(findSaleById(db, saleId)!.chitReceived).toBe(true);
+  });
+
+  it('refuses to hand over a chit the company has not sent yet', () => {
+    const { saleId } = createSale(db, installmentSale(), NOW);
+
+    expect(findMotorcycleById(db, motorcycleId)!.chitStatus).toBe('pending');
+    expect(() => receiveCustomerChit(db, saleId)).toThrow(NOT_ARRIVED);
+  });
+
+  it('leaves the sale untouched when the company chit is still pending', () => {
+    const { saleId } = createSale(db, installmentSale(), NOW);
+
+    expect(() => receiveCustomerChit(db, saleId)).toThrow();
+
+    expect(findSaleById(db, saleId)!.chitReceived).toBe(false);
+  });
+
+  it('refuses a sale that is not on file', () => {
+    expect(() => receiveCustomerChit(db, 9999)).toThrow('Sale 9999 not found');
+  });
+});
+
+describe('createSale chit validation', () => {
+  const NOT_ARRIVED =
+    'The company chit for this motorcycle has not arrived yet, so it cannot be handed over.';
+
+  it('refuses a sale claiming a chit the company has not sent yet', () => {
+    expect(() => createSale(db, installmentSale({ chitReceived: true }), NOW)).toThrow(NOT_ARRIVED);
+  });
+
+  it('leaves the motorcycle unsold when the chit claim is refused', () => {
+    expect(() => createSale(db, installmentSale({ chitReceived: true }), NOW)).toThrow();
+
+    expect(findMotorcycleById(db, motorcycleId)!.stockStatus).toBe('available');
+    expect(findSaleByKhata(db, '1042')).toBeNull();
+  });
+
+  it('accepts the chit once the company one is in hand', () => {
+    receiveChit(db, motorcycleId);
+
+    const { saleId } = createSale(db, installmentSale({ chitReceived: true }), NOW);
+
+    expect(findSaleById(db, saleId)!.chitReceived).toBe(true);
+  });
+
+  it('still allows a sale that claims no chit while the company one is pending', () => {
+    const { saleId } = createSale(db, installmentSale(), NOW);
+
+    expect(findSaleById(db, saleId)!.chitReceived).toBe(false);
+  });
+});
+
+
+/**
+ * New Sale used to save the customer, then the guarantor, then the sale, as
+ * three calls that each committed on their own. A sale rejected after the
+ * first two — a taken khata number, a schedule the builder refuses — left both
+ * people on file, and the corrected retry wrote a second copy of them.
+ */
+describe('createSale — the people it carries', () => {
+  const NEW_CUSTOMER = { name: 'Nadia Bibi', cnic: '61101-9999999-9', phone: '0300-1111111' };
+
+  function countPeople(): number {
+    return (db.prepare('SELECT COUNT(*) AS n FROM people').get() as { n: number }).n;
+  }
+
+  /** The same installment sale, with the people as details instead of ids. */
+  function saleWithNewPeople(overrides: Partial<CreateSaleInput> = {}): CreateSaleInput {
+    const input = installmentSale();
+    delete input.customerId;
+    delete input.guarantorId;
+    return { ...input, customer: NEW_CUSTOMER, ...overrides };
+  }
+
+  /** A second bike, so a retry after a rejection has something to sell. */
+  function anotherBike(): number {
+    const [id] = addMotorcycleBatch(
+      db,
+      {
+        company: 'Honda', model: 'CD70',
+        costPrice: 150000, salePrice: 185000, acquiredOn: '2026-08-01',
+      },
+      [{ engineNo: 'ENG-2', chassisNo: 'CHS-2' }],
+      NOW,
+    );
+    return id!;
+  }
+
+  it('inserts a customer given as details and reports the id it gave them', () => {
+    const before = countPeople();
+
+    const { saleId, customerId: newId } = createSale(db, saleWithNewPeople(), NOW);
+
+    expect(countPeople()).toBe(before + 1);
+    expect(findPersonById(db, newId)!.name).toBe('Nadia Bibi');
+    expect(findSaleById(db, saleId)!.customerId).toBe(newId);
+  });
+
+  it('inserts a guarantor given as details and reports their id too', () => {
+    const { saleId, guarantorId: newId } = createSale(
+      db,
+      saleWithNewPeople({ guarantor: { name: 'Zameen Sahib' } }),
+      NOW,
+    );
+
+    expect(newId).not.toBeNull();
+    expect(findPersonById(db, newId!)!.name).toBe('Zameen Sahib');
+    expect(findSaleById(db, saleId)!.guarantorId).toBe(newId);
+  });
+
+  it('reports a null guarantor when the sale has none', () => {
+    expect(createSale(db, saleWithNewPeople(), NOW).guarantorId).toBeNull();
+  });
+
+  it('makes a customer inserted this way findable by name', () => {
+    createSale(db, saleWithNewPeople(), NOW);
+
+    expect(searchIndex(db, 'Nadia').some((hit) => hit.entity === 'person')).toBe(true);
+  });
+
+  it('leaves nobody on file when the sale is rejected', () => {
+    createSale(db, installmentSale(), NOW); // takes khata 1042
+    const before = countPeople();
+
+    expect(() =>
+      createSale(db, saleWithNewPeople({ guarantor: { name: 'Zameen Sahib' } }), NOW),
+    ).toThrow('Khata number "1042" is already in use.');
+
+    expect(countPeople()).toBe(before);
+    expect(searchIndex(db, 'Nadia')).toHaveLength(0);
+  });
+
+  it('leaves nobody on file when a later step inside the transaction fails', () => {
+    // The duplicate khata above trips on the first statement written after the
+    // people. This one fails at the last, so only a real rollback explains the
+    // customer being gone.
+    createSale(db, installmentSale(), NOW); // issues receipt R-0001
+    const before = countPeople();
+    const secondBike = anotherBike();
+    setSetting(db, 'receipt_counter', '0'); // the next advance collides on receipt_no
+
+    expect(() =>
+      createSale(
+        db,
+        saleWithNewPeople({ khataNumber: '1099', motorcycleId: secondBike }),
+        NOW,
+      ),
+    ).toThrow(/UNIQUE constraint failed/);
+
+    expect(countPeople()).toBe(before);
+  });
+
+  it('writes one customer, not two, when a rejected sale is corrected and retried', () => {
+    createSale(db, installmentSale(), NOW); // takes khata 1042
+    const before = countPeople();
+
+    expect(() => createSale(db, saleWithNewPeople(), NOW)).toThrow(
+      'Khata number "1042" is already in use.',
+    );
+
+    createSale(db, saleWithNewPeople({ khataNumber: '1099', motorcycleId: anotherBike() }), NOW);
+
+    expect(countPeople()).toBe(before + 1);
+  });
+
+  it('still accepts someone already on file, so a repeat customer is not copied', () => {
+    const before = countPeople();
+
+    const { customerId: first } = createSale(db, installmentSale(), NOW);
+    const { customerId: second } = createSale(
+      db,
+      installmentSale({ khataNumber: '1099', motorcycleId: anotherBike() }),
+      NOW,
+    );
+
+    expect(second).toBe(first);
+    expect(countPeople()).toBe(before);
+  });
+
+  it('refuses a customer given both ways at once', () => {
+    expect(() => createSale(db, saleWithNewPeople({ customerId }), NOW)).toThrow(/not both/);
+  });
+
+  it('refuses a sale with no customer at all', () => {
+    const input = saleWithNewPeople();
+    delete input.customer;
+
+    expect(() => createSale(db, input, NOW)).toThrow('A sale needs a customer');
+  });
+
+  it('refuses a guarantor given both ways at once', () => {
+    expect(() =>
+      createSale(db, saleWithNewPeople({ guarantorId, guarantor: { name: 'Zameen Sahib' } }), NOW),
+    ).toThrow(/not both/);
+  });
+
+  it('writes nobody when the people contradict each other', () => {
+    const before = countPeople();
+
+    expect(() =>
+      createSale(db, saleWithNewPeople({ guarantorId, guarantor: { name: 'Zameen Sahib' } }), NOW),
+    ).toThrow(/not both/);
+
+    expect(countPeople()).toBe(before);
   });
 });

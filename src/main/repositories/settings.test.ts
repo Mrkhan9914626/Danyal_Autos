@@ -5,6 +5,7 @@ import {
   seedDefaultSettings,
   getSetting,
   setSetting,
+  setManySettings,
   getAllSettings,
   nextReceiptNumber,
 } from './settings';
@@ -50,6 +51,32 @@ describe('settings repository', () => {
     const all = getAllSettings(db);
     expect(all.receipt_prefix).toBe('R-');
     expect(all.defaulter_threshold).toBe('2');
+  });
+});
+
+describe('setManySettings', () => {
+  it('writes every entry', () => {
+    setManySettings(db, [
+      { key: 'showroom_name', value: 'Danyal Motors' },
+      { key: 'defaulter_threshold', value: '3' },
+    ]);
+
+    expect(getSetting(db, 'showroom_name')).toBe('Danyal Motors');
+    expect(getSetting(db, 'defaulter_threshold')).toBe('3');
+  });
+
+  it('rolls back every entry if one in the batch fails', () => {
+    expect(() =>
+      setManySettings(db, [
+        { key: 'showroom_name', value: 'Danyal Motors' },
+        // `value` is NOT NULL at the schema level, so this throws mid-batch.
+        { key: 'defaulter_threshold', value: null as unknown as string },
+      ]),
+    ).toThrow();
+
+    // Nothing from the batch took effect, including the entry before the bad one.
+    expect(getSetting(db, 'showroom_name')).toBe('');
+    expect(getSetting(db, 'defaulter_threshold')).toBe('2');
   });
 });
 

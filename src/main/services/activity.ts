@@ -9,7 +9,7 @@ import type {
 } from '../domain/types';
 import { sumRupees } from '../domain/money';
 import { listSales } from '../repositories/sales';
-import { getAccount } from './payments';
+import { getAccountsBySale } from './payments';
 
 export interface DayPayment {
   paymentId: number;
@@ -79,10 +79,12 @@ export interface CompletedSale {
  * Completion is derived, so this list is always in step with the ledger.
  */
 export function listCompletedSales(db: Db, today: IsoDate): CompletedSale[] {
+  const sales = listSales(db);
+  const accounts = getAccountsBySale(db, today, sales);
   const completed: CompletedSale[] = [];
 
-  for (const sale of listSales(db)) {
-    const account = getAccount(db, sale.id, today);
+  for (const sale of sales) {
+    const account = accounts.get(sale.id)!;
     if (!account.isComplete) continue;
 
     const last = account.payments.at(-1) ?? null;

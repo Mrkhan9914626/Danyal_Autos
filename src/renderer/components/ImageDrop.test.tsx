@@ -48,4 +48,22 @@ describe('ImageDrop', () => {
     expect(guarantorOnBytes).toHaveBeenCalledTimes(1);
     expect(customerOnBytes).not.toHaveBeenCalled();
   });
+
+  it('clears a chosen image and reports null so the sale is saved without it', async () => {
+    const onBytes = vi.fn();
+    render(<ImageDrop personLabel="Customer" onBytes={onBytes} />);
+
+    const file = new File(['fake-image-data'], 'cnic.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText('Customer CNIC Front'), file);
+
+    expect(screen.getByAltText('Customer CNIC front')).toBeInTheDocument();
+    expect(onBytes).toHaveBeenLastCalledWith(expect.any(Uint8Array));
+
+    await userEvent.click(screen.getByLabelText('Remove Customer CNIC Front'));
+
+    expect(screen.queryByAltText('Customer CNIC front')).not.toBeInTheDocument();
+    expect(onBytes).toHaveBeenLastCalledWith(null);
+    // The box must accept a fresh pick right after, same file included.
+    expect((screen.getByLabelText('Customer CNIC Front') as HTMLInputElement).value).toBe('');
+  });
 });

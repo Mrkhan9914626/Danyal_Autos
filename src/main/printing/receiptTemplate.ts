@@ -1,4 +1,4 @@
-import type { IsoTimestamp, PaymentMethod } from '../domain/types';
+import type { IsoTimestamp, PaymentMethod, SaleType } from '../domain/types';
 import { formatRupees } from '../domain/money';
 
 export interface ReceiptData {
@@ -8,6 +8,7 @@ export interface ReceiptData {
   receiptNo: string;
   paidAt: IsoTimestamp;
   customerName: string;
+  saleType: SaleType;
   khataNumber: string;
   amount: number;
   remainingBaqaya: number;
@@ -43,6 +44,10 @@ function formatWhen(paidAt: IsoTimestamp): string {
  * machinery — only a different template.
  */
 export function renderReceiptHtml(data: ReceiptData): string {
+  // A cash sale leaves nothing owed and keeps no khata, so the receipt says
+  // neither.
+  const isCash = data.saleType === 'cash';
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -77,13 +82,13 @@ export function renderReceiptHtml(data: ReceiptData): string {
     <tr><td class="label">Receipt Number</td><td class="value">${escapeHtml(data.receiptNo)}</td></tr>
     <tr><td class="label">Date</td><td class="value">${escapeHtml(formatWhen(data.paidAt))}</td></tr>
     <tr><td class="label">Customer</td><td class="value">${escapeHtml(data.customerName)}</td></tr>
-    <tr><td class="label">Khata Number</td><td class="value">${escapeHtml(data.khataNumber)}</td></tr>
+    <tr><td class="label">${isCash ? 'Sale Number' : 'Khata Number'}</td><td class="value">${escapeHtml(data.khataNumber)}</td></tr>
     <tr><td class="label">Payment Method</td><td class="value">${METHOD_LABELS[data.method]}</td></tr>
     <tr class="amount">
       <td class="label">Amount Received</td>
       <td class="value">Rs ${formatRupees(data.amount)}</td>
     </tr>
-    <tr><td class="label">Baqaya Raqam</td><td class="value">Rs ${formatRupees(data.remainingBaqaya)}</td></tr>
+    ${isCash ? '' : `<tr><td class="label">Baqaya Raqam</td><td class="value">Rs ${formatRupees(data.remainingBaqaya)}</td></tr>`}
   </table>
 
   <footer>

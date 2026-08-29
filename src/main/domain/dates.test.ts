@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   parseIsoDate,
   formatIsoDate,
@@ -8,6 +8,7 @@ import {
   isOnOrBefore,
   addDays,
   mondayOnOrBefore,
+  todayLocal,
 } from './dates';
 
 describe('parseIsoDate', () => {
@@ -139,5 +140,29 @@ describe('mondayOnOrBefore', () => {
   it('steps back from Sunday', () => {
     // 2026-03-15 is a Sunday.
     expect(mondayOnOrBefore('2026-03-15')).toBe('2026-03-09');
+  });
+});
+
+describe('todayLocal', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('names the local calendar day, not UTC', () => {
+    // 2026-08-28T02:00:00Z is 07:00 the same day in Asia/Karachi (UTC+5) —
+    // an ordinary daytime instant that should not exercise the bug at all.
+    vi.setSystemTime(new Date('2026-08-28T02:00:00.000Z'));
+    expect(todayLocal()).toBe('2026-08-28');
+  });
+
+  it('stays on the local day between UTC midnight and the local day roll-over', () => {
+    // 2026-08-27T22:00:00Z is 03:00 on 2026-08-28 in Asia/Karachi. A
+    // UTC-based "today" would still say 2026-08-27 here.
+    vi.setSystemTime(new Date('2026-08-27T22:00:00.000Z'));
+    expect(todayLocal()).toBe('2026-08-28');
   });
 });

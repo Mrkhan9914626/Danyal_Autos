@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { storeCnicImage, resolveImagePath, imageExists } from './images';
+import { storeCnicImage, resolveImagePath, imageExists, deleteStoredImage } from './images';
 
 let dataDir: string;
 let imagesDir: string;
@@ -114,5 +114,20 @@ describe('resolveImagePath and imageExists', () => {
 
   it('treats a null path as absent', () => {
     expect(imageExists(dataDir, null)).toBe(false);
+  });
+});
+
+describe('deleteStoredImage', () => {
+  it('removes the stored photo from disk', async () => {
+    const stored = await storeCnicImage(imagesDir, 7, await fakePhoto(800, 600));
+    expect(imageExists(dataDir, stored.relativePath)).toBe(true);
+
+    deleteStoredImage(dataDir, stored.relativePath);
+
+    expect(imageExists(dataDir, stored.relativePath)).toBe(false);
+  });
+
+  it('stays quiet when the file is already gone', () => {
+    expect(() => deleteStoredImage(dataDir, 'images/person-99.jpg')).not.toThrow();
   });
 });

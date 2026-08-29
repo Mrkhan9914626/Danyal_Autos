@@ -4,6 +4,7 @@ import { formatRupees } from '../domain/money';
 export interface ContractPerson {
   role: string;
   name: string;
+  fatherName: string | null;
   cnic: string | null;
   phone: string | null;
   address: string | null;
@@ -56,6 +57,7 @@ function personBlock(person: ContractPerson): string {
     <div class="party-role">${escapeHtml(person.role)}</div>
     <table>
       <tr><td class="label">Name</td><td class="value">${escapeHtml(person.name)}</td></tr>
+      <tr><td class="label">Father Name</td><td class="value">${escapeHtml(person.fatherName ?? '—')}</td></tr>
       <tr><td class="label">CNIC</td><td class="value">${escapeHtml(person.cnic ?? '—')}</td></tr>
       <tr><td class="label">Phone</td><td class="value">${escapeHtml(person.phone ?? '—')}</td></tr>
       <tr><td class="label">Address</td><td class="value">${escapeHtml(person.address ?? '—')}</td></tr>
@@ -90,6 +92,26 @@ function scheduleBlock(schedule: ContractData['schedule']): string {
  * URIs, meaning the printed page needs no filesystem access.
  */
 export function renderContractHtml(data: ContractData): string {
+  // Nothing is owed after a cash sale, so the advance, the baqaya and the
+  // guarantor's undertaking have nothing to describe.
+  const isCash = data.saleType === 'cash';
+
+  const priceRow = `<tr><td class="label">Sale Price</td><td class="value num">Rs ${formatRupees(data.salePrice)}</td></tr>`;
+
+  const terms = isCash
+    ? `${priceRow}
+    <tr><td class="label">Payment</td><td class="value num">Paid in full</td></tr>`
+    : `${priceRow}
+    <tr><td class="label">Advance Paid</td><td class="value num">Rs ${formatRupees(data.advanceAmount)}</td></tr>
+    <tr><td class="label">Baqaya Raqam</td><td class="value num">Rs ${formatRupees(data.openingBaqaya)}</td></tr>`;
+
+  const undertaking = isCash
+    ? `The motorcycle is sold against payment in full on the date above, and nothing further
+    is owed on this khata.`
+    : `The purchaser agrees to pay the Baqaya Raqam according to the schedule above. The guarantor
+    accepts joint responsibility for any amount left unpaid. The motorcycle documentation remains
+    with the showroom until the account is settled in full.`;
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -135,7 +157,7 @@ export function renderContractHtml(data: ContractData): string {
 
   <table>
     <tr>
-      <td class="label">Khata Number</td><td class="value">${escapeHtml(data.khataNumber)}</td>
+      <td class="label">${isCash ? 'Sale Number' : 'Khata Number'}</td><td class="value">${escapeHtml(data.khataNumber)}</td>
       <td class="label">Sale Date</td><td class="value">${escapeHtml(data.saleDate)}</td>
     </tr>
   </table>
@@ -164,22 +186,18 @@ export function renderContractHtml(data: ContractData): string {
 
   <h2>Terms</h2>
   <table>
-    <tr><td class="label">Sale Price</td><td class="value num">Rs ${formatRupees(data.salePrice)}</td></tr>
-    <tr><td class="label">Advance Paid</td><td class="value num">Rs ${formatRupees(data.advanceAmount)}</td></tr>
-    <tr><td class="label">Baqaya Raqam</td><td class="value num">Rs ${formatRupees(data.openingBaqaya)}</td></tr>
+    ${terms}
   </table>
 
   ${scheduleBlock(data.schedule)}
 
   <p class="terms">
-    The purchaser agrees to pay the Baqaya Raqam according to the schedule above. The guarantor
-    accepts joint responsibility for any amount left unpaid. The motorcycle documentation remains
-    with the showroom until the account is settled in full.
+    ${undertaking}
   </p>
 
   <footer>
     <div class="sign">Customer</div>
-    <div class="sign">Guarantor</div>
+    ${data.guarantor ? '<div class="sign">Guarantor</div>' : ''}
     <div class="sign">For ${escapeHtml(data.showroomName)}</div>
   </footer>
 </body>

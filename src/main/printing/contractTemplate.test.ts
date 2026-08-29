@@ -14,12 +14,12 @@ function data(overrides: Partial<ContractData> = {}): ContractData {
       engineNo: 'ENG-9981', chassisNo: 'CHS-4471',
     },
     customer: {
-      role: 'Customer', name: 'Ali Raza', cnic: '61101-1234567-1',
+      role: 'Customer', name: 'Ali Raza', fatherName: 'Rehmat Khan', cnic: '61101-1234567-1',
       phone: '0300-1234567', address: 'Charsadda Road',
       cnicImageDataUri: 'data:image/jpeg;base64,AAAA',
     },
     guarantor: {
-      role: 'Guarantor', name: 'Guarantor Sahib', cnic: '61101-7654321-1',
+      role: 'Guarantor', name: 'Guarantor Sahib', fatherName: null, cnic: '61101-7654321-1',
       phone: null, address: null, cnicImageDataUri: null,
     },
     salePrice: 185000,
@@ -67,6 +67,13 @@ describe('renderContractHtml', () => {
     expect(html).toContain('61101-7654321-1');
   });
 
+  it("shows each party's father name, and a dash when it is missing", () => {
+    const html = renderContractHtml(data());
+    expect(html).toContain('Father Name');
+    expect(html).toContain('Rehmat Khan');
+    expect(html).toContain('<td class="value">—</td>');
+  });
+
   it('embeds a CNIC image as a data URI', () => {
     expect(renderContractHtml(data())).toContain('data:image/jpeg;base64,AAAA');
   });
@@ -98,6 +105,31 @@ describe('renderContractHtml', () => {
   it('omits the schedule table on a cash sale', () => {
     const html = renderContractHtml(data({ saleType: 'cash', schedule: [] }));
     expect(html).not.toContain('Payment Schedule');
+  });
+
+  it('omits the advance and the baqaya on a cash sale', () => {
+    const html = renderContractHtml(
+      data({ saleType: 'cash', schedule: [], guarantor: null, advanceAmount: 185000, openingBaqaya: 0 }),
+    );
+
+    expect(html).not.toContain('Advance Paid');
+    expect(html).not.toContain('Baqaya Raqam');
+    expect(html).toContain('Sale Price');
+    expect(html).toContain('Paid in full');
+  });
+
+  it('drops the credit undertaking and the guarantor signature on a cash sale', () => {
+    const html = renderContractHtml(data({ saleType: 'cash', schedule: [], guarantor: null }));
+
+    expect(html).not.toContain('joint responsibility');
+    expect(html).not.toContain('<div class="sign">Guarantor</div>');
+    expect(html).toContain('payment in full');
+  });
+
+  it('keeps the guarantor signature line when a guarantor stands behind the sale', () => {
+    const html = renderContractHtml(data());
+
+    expect(html).toContain('<div class="sign">Guarantor</div>');
   });
 
   it('escapes HTML in a name', () => {

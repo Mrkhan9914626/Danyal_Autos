@@ -9,7 +9,7 @@ import {
   type SnapshotInfo,
   type SnapshotResult,
 } from '../backup/snapshot';
-import { restoreSnapshot, type RestoreResult } from '../backup/restore';
+import { restoreSnapshot, openSnapshotZip, type RestoreResult } from '../backup/restore';
 
 const STALE_AFTER_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -79,13 +79,20 @@ export function getBackupStatus(db: Db, now: IsoTimestamp): BackupStatus {
   };
 }
 
-/** Closes the database before swapping the file. The caller then restarts. */
+/**
+ * Confirms the backup is usable before closing the database, then swaps the
+ * file. The caller then restarts. Validating first matters because the
+ * database handle cannot be reopened once closed here — a broken backup
+ * caught only after `db.close()` would leave the app holding neither the
+ * real database nor a restored one.
+ */
 export function performRestore(
   paths: AppPaths,
   db: Db,
   snapshotFile: string,
 ): RestoreResult {
   const folder = requireFolder(db);
+  openSnapshotZip(snapshotFile);
   db.close();
   return restoreSnapshot(paths, folder, snapshotFile);
 }

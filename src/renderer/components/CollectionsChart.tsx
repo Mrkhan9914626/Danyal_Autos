@@ -5,6 +5,7 @@ import { Money } from './Money';
 import { ChartBar } from './ChartBar';
 import type { ChartMode } from '../../main/domain/types';
 import type { ChartBar as ChartBarData } from '../../main/domain/dashboard';
+import { todayLocal } from '../today';
 
 const MODES: ChartMode[] = ['week', 'month', 'year'];
 const MODE_LABELS: Record<ChartMode, string> = { week: 'Week', month: 'Month', year: 'Year' };
@@ -21,7 +22,7 @@ const FULL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTH_KEY = /^(\d{4})-(\d{2})$/;
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocal();
 }
 
 /**
@@ -131,10 +132,23 @@ function barTooltip(mode: ChartMode, bar: ChartBarData, highlighted: boolean): R
   );
 }
 
+/**
+ * Bars are kept together with the mode and anchor they were fetched for.
+ * Clicking a mode button changes `mode` immediately, but the matching bars
+ * only arrive a tick later — and a year-mode label on a `YYYY-MM-DD` key (or
+ * a day label on a `YYYY-MM` one) throws mid-render and blanks the window.
+ * Rendering only ever from this triple keeps keys and formatters in step.
+ */
+interface LoadedChart {
+  mode: ChartMode;
+  anchor: string;
+  bars: ChartBarData[];
+}
+
 export function CollectionsChart(): JSX.Element {
   const [mode, setMode] = useState<ChartMode>('month');
   const [anchor, setAnchor] = useState(today);
-  const [bars, setBars] = useState<ChartBarData[] | null>(null);
+  const [loaded, setLoaded] = useState<LoadedChart | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -146,7 +160,7 @@ export function CollectionsChart(): JSX.Element {
       try {
         const result = await api.getCollectionsChart({ mode, anchor });
         if (!cancelled) {
-          setBars(result.bars);
+          setLoaded({ mode, anchor, bars: result.bars });
           setError(null);
         }
       } catch (err) {
@@ -163,9 +177,12 @@ export function CollectionsChart(): JSX.Element {
   }, [mode, anchor]);
 
   const todayIso = today();
+  // Navigation reflects where the user has moved to, not what has loaded yet,
+  // so the arrows stay responsive while a period is in flight.
   const current = isCurrentPeriod(anchor, mode, todayIso);
-  const max = Math.max(...(bars ?? []).map((b) => b.value), 0);
-  const total = (bars ?? []).reduce((sum, b) => sum + b.value, 0);
+  const bars = loaded?.bars ?? [];
+  const max = Math.max(...bars.map((b) => b.value), 0);
+  const total = bars.reduce((sum, b) => sum + b.value, 0);
 
   return (
     <div className="dash-panel collections-panel">
@@ -195,7 +212,9 @@ export function CollectionsChart(): JSX.Element {
           >
             ‹
           </button>
-          <span className="chart-period-label">{bars ? periodLabel(mode, bars, anchor) : '…'}</span>
+          <span className="chart-period-label">
+            {loaded ? periodLabel(loaded.mode, loaded.bars, loaded.anchor) : '…'}
+          </span>
           <button
             type="button"
             className="chart-nav-btn"
@@ -218,16 +237,16 @@ export function CollectionsChart(): JSX.Element {
 
       {error && <p className="error">{error}</p>}
 
-      {bars && (
+      {loaded && (
         <div className={loading ? 'column-chart column-chart-loading' : 'column-chart'}>
-          {bars.map((bar, index) => (
+          {loaded.bars.map((bar, index) => (
             <ChartBar
               key={bar.key}
-              label={barLabel(mode, bar.key, index)}
-              tooltip={barTooltip(mode, bar, isHighlighted(mode, bar.key, todayIso))}
+              label={barLabel(loaded.mode, bar.key, index)}
+              tooltip={barTooltip(loaded.mode, bar, isHighlighted(loaded.mode, bar.key, todayIso))}
               value={bar.value}
               max={max}
-              highlight={isHighlighted(mode, bar.key, todayIso)}
+              highlight={isHighlighted(loaded.mode, bar.key, todayIso)}
             />
           ))}
         </div>

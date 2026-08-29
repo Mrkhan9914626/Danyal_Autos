@@ -3,13 +3,15 @@ import { openInMemoryDatabase, type Db } from '../db/connection';
 import { runMigrations } from '../db/migrations';
 import { seedDefaultSettings, setSetting } from '../repositories/settings';
 import { listInstallmentsBySale } from '../repositories/installments';
+import { listExtensionsBySale } from '../repositories/extensions';
 import { createPerson } from './people';
 import { addMotorcycleBatch } from './stock';
 import { createSale } from './sales';
-import { recordPayment } from './payments';
+import { recordPayment, getAccount } from './payments';
 import {
   listCollections,
   grantInstallmentExtension,
+  extendOverdueInstallments,
   logCollectionCall,
   dismissCollectionAlert,
   getCallHistory,
@@ -167,9 +169,18 @@ describe('grantInstallmentExtension', () => {
     );
 
     // Every installment pushed out, so nothing is due now — but the account
-    // is not gone, it is simply no longer overdue.
-    expect(listCollections(db, TODAY)).toEqual([]);
-    expect(listCollections(db, '2027-03-01')).toHaveLength(1);
+    // is not gone, it parks in the extended bucket where the owner can find it.
+    const parked = listCollections(db, TODAY);
+    expect(parked).toHaveLength(1);
+    expect(parked[0]!.bucket).toBe('extended');
+    expect(parked[0]!.amountDueNow).toBe(0);
+    expect(parked[0]!.hasExtension).toBe(true);
+
+    // Once the new date passes unpaid it climbs back onto the chase list.
+    const lapsed = listCollections(db, '2027-03-06');
+    expect(lapsed).toHaveLength(1);
+    expect(lapsed[0]!.bucket).not.toBe('extended');
+    expect(lapsed[0]!.amountDueNow).toBeGreaterThan(0);
   });
 
   it('rejects an extension earlier than the original due date', () => {
@@ -232,5 +243,86 @@ describe('dismissCollectionAlert', () => {
     expect(() =>
       dismissCollectionAlert(db, { saleId: behindSaleId, until: '2026-11-01' }, TODAY),
     ).toThrow('A dismissal must end in the future');
+  });
+});
+
+describe('extendOverdueInstallments', () => {
+  it('moves every overdue installment to the new date', () => {
+    // Sep, Oct and Nov are all missed by 20 Nov.
+    const moved = extendOverdueInstallments(
+      db, { saleId: behindSaleId, newDueDate: '2027-01-20' }, TODAY,
+    );
+
+    expect(moved).toBe(3);
+    const account = getAccount(db, behindSaleId, TODAY);
+    expect(account.installments.map((i) => i.effectiveDueDate)).toEqual([
+      '2027-01-20', '2027-01-20', '2027-01-20',
+    ]);
+    expect(account.installments.every((i) => i.isExtended)).toBe(true);
+  });
+
+  it('drops the customer off the chase list in one go', () => {
+    extendOverdueInstallments(db, { saleId: behindSaleId, newDueDate: '2027-01-20' }, TODAY);
+
+    const [row] = listCollections(db, TODAY);
+    expect(row!.bucket).toBe('extended');
+    expect(row!.account.missedCount).toBe(0);
+    expect(row!.amountDueNow).toBe(0);
+  });
+
+  it('leaves installments that are not due yet on their own dates', () => {
+    // On 20 Oct only Sep and Oct are missed; Nov is still to come.
+    const moved = extendOverdueInstallments(
+      db, { saleId: behindSaleId, newDueDate: '2026-12-20' }, '2026-10-20',
+    );
+
+    expect(moved).toBe(2);
+    const account = getAccount(db, behindSaleId, '2026-10-20');
+    expect(account.installments.map((i) => i.effectiveDueDate)).toEqual([
+      '2026-12-20', '2026-12-20', '2026-11-05',
+    ]);
+  });
+
+  it('moves the next unpaid installment when nothing is overdue yet', () => {
+    // The paid-up account owes one installment, not due until 5 Dec.
+    const moved = extendOverdueInstallments(
+      db, { saleId: currentSaleId, newDueDate: '2027-02-05' }, TODAY,
+    );
+
+    expect(moved).toBe(1);
+    expect(getAccount(db, currentSaleId, TODAY).installments[0]!.effectiveDueDate)
+      .toBe('2027-02-05');
+  });
+
+  it('rejects a date that is not past the latest arrear, and writes nothing', () => {
+    expect(() =>
+      extendOverdueInstallments(db, { saleId: behindSaleId, newDueDate: '2026-10-01' }, TODAY),
+    ).toThrow('An extension must move the due date later');
+
+    // The earlier arrears are not quietly moved on the way to the failure.
+    expect(listExtensionsBySale(db, behindSaleId)).toEqual([]);
+  });
+
+  it('overwrites an earlier extension instead of stacking a second one', () => {
+    extendOverdueInstallments(db, { saleId: behindSaleId, newDueDate: '2026-12-20' }, TODAY);
+    extendOverdueInstallments(db, { saleId: behindSaleId, newDueDate: '2027-01-20' }, '2026-12-21');
+
+    const extensions = listExtensionsBySale(db, behindSaleId);
+    expect(extensions).toHaveLength(3);
+    expect(extensions.map((e) => e.newDueDate)).toEqual([
+      '2027-01-20', '2027-01-20', '2027-01-20',
+    ]);
+  });
+
+  it('refuses an account that has nothing left to pay', () => {
+    recordPayment(
+      db,
+      { saleId: behindSaleId, amount: 25000, method: 'cash', paidAt: '2026-11-20T10:00:00.000Z' },
+      TODAY,
+    );
+
+    expect(() =>
+      extendOverdueInstallments(db, { saleId: behindSaleId, newDueDate: '2027-01-20' }, TODAY),
+    ).toThrow('nothing left to extend');
   });
 });

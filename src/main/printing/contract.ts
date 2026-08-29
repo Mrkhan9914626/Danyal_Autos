@@ -8,10 +8,8 @@ import { listInstallmentsBySale } from '../repositories/installments';
 import { imageExists, resolveImagePath } from '../files/images';
 import { getAccount } from '../services/payments';
 import { renderContractHtml, type ContractPerson } from './contractTemplate';
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { printHtml } from './printWindow';
+import { todayLocal } from '../domain/dates';
 
 /** A missing image is normal, and must never stop a contract printing. */
 function toContractPerson(
@@ -29,6 +27,7 @@ function toContractPerson(
   return {
     role,
     name: person.name,
+    fatherName: person.fatherName,
     cnic: person.cnic,
     phone: person.phone,
     address: person.address,
@@ -37,7 +36,7 @@ function toContractPerson(
 }
 
 export async function printContract(db: Db, paths: AppPaths, saleId: number): Promise<void> {
-  const account = getAccount(db, saleId, today());
+  const account = getAccount(db, saleId, todayLocal());
   const settings = getAllSettings(db);
 
   const html = renderContractHtml({
@@ -69,20 +68,5 @@ export async function printContract(db: Db, paths: AppPaths, saleId: number): Pr
   });
 
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-
-  try {
-    await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-
-    await new Promise<void>((resolve, reject) => {
-      window.webContents.print({ silent: false, printBackground: true }, (success, reason) => {
-        if (!success && reason !== 'cancelled') {
-          reject(new Error(`Printing failed: ${reason}`));
-          return;
-        }
-        resolve();
-      });
-    });
-  } finally {
-    window.destroy();
-  }
+  await printHtml(window, html);
 }

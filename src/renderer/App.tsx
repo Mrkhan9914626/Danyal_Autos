@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Dashboard } from './screens/Dashboard';
 import { Stock } from './screens/Stock';
 import { NewSale } from './screens/NewSale';
@@ -25,16 +26,35 @@ export type Screen =
   | 'customerProfile'
   | 'settings';
 
-const NAV: { screen: Screen; label: string }[] = [
-  { screen: 'dashboard', label: 'Dashboard' },
-  { screen: 'search', label: 'Customers' },
-  { screen: 'collections', label: 'Alerts' },
-  { screen: 'stock', label: 'Stock' },
-  { screen: 'newSale', label: 'New Sale' },
-  { screen: 'recordPayment', label: 'Record Payment' },
-  { screen: 'dailyActivity', label: 'Daily Activity' },
-  { screen: 'completedSales', label: 'Completed Sales' },
-  { screen: 'settings', label: 'Settings' },
+/**
+ * Every screen's name in one place: the menu reads it, and so does the error
+ * panel when a screen fails to draw. Account and Customer are reached from
+ * other screens rather than the menu, which is why NAV is a shorter list.
+ */
+const SCREEN_LABELS: Record<Screen, string> = {
+  dashboard: 'Dashboard',
+  search: 'Customers',
+  collections: 'Alerts',
+  stock: 'Stock',
+  newSale: 'New Sale',
+  recordPayment: 'Record Payment',
+  dailyActivity: 'Daily Activity',
+  completedSales: 'Completed Sales',
+  settings: 'Settings',
+  account: 'This account',
+  customerProfile: 'This customer',
+};
+
+const NAV: Screen[] = [
+  'dashboard',
+  'search',
+  'collections',
+  'stock',
+  'newSale',
+  'recordPayment',
+  'dailyActivity',
+  'completedSales',
+  'settings',
 ];
 
 export function App(): JSX.Element {
@@ -58,35 +78,52 @@ export function App(): JSX.Element {
         <div className="brand">Showroom</div>
         {NAV.map((item) => (
           <button
-            key={item.screen}
-            className={screen === item.screen ? 'nav-item nav-item-active' : 'nav-item'}
-            onClick={() => setScreen(item.screen)}
+            key={item}
+            className={screen === item ? 'nav-item nav-item-active' : 'nav-item'}
+            onClick={() => setScreen(item)}
           >
-            {item.label}
+            {SCREEN_LABELS[item]}
           </button>
         ))}
       </nav>
 
+      {/*
+        Keyed by screen so moving to another one mounts a fresh boundary: a
+        screen that broke is forgotten as soon as the owner navigates away,
+        rather than staying broken until the app restarts. The menu sits
+        outside it and keeps working either way.
+      */}
       <main className="main">
-        {screen === 'dashboard' && <Dashboard />}
-        {screen === 'search' && <Search onOpenAccount={openAccount} onOpenCustomer={openCustomer} />}
-        {screen === 'stock' && <Stock />}
-        {screen === 'newSale' && <NewSale onCreated={openAccount} />}
-        {screen === 'recordPayment' && <RecordPayment onOpenAccount={openAccount} />}
-        {screen === 'collections' && <Collections onOpenAccount={openAccount} />}
-        {screen === 'dailyActivity' && <DailyActivity />}
-        {screen === 'completedSales' && <CompletedSales onOpenAccount={openAccount} />}
-        {screen === 'account' && saleId !== null && <Account saleId={saleId} />}
-        {screen === 'account' && saleId === null && (
-          <p className="empty">Pick a sale from Customers to see its account.</p>
-        )}
-        {screen === 'customerProfile' && personId !== null && (
-          <CustomerProfile personId={personId} onOpenAccount={openAccount} />
-        )}
-        {screen === 'customerProfile' && personId === null && (
-          <p className="empty">Pick a customer to see their record.</p>
-        )}
-        {screen === 'settings' && <Settings />}
+        <ErrorBoundary key={screen} where={SCREEN_LABELS[screen]}>
+          {screen === 'dashboard' && <Dashboard />}
+          {screen === 'search' && <Search onOpenAccount={openAccount} onOpenCustomer={openCustomer} />}
+          {screen === 'stock' && <Stock />}
+          {screen === 'newSale' && <NewSale onCreated={openAccount} />}
+          {screen === 'recordPayment' && <RecordPayment onOpenAccount={openAccount} />}
+          {screen === 'collections' && <Collections onOpenAccount={openAccount} />}
+          {screen === 'dailyActivity' && <DailyActivity />}
+          {screen === 'completedSales' && <CompletedSales onOpenAccount={openAccount} />}
+          {screen === 'account' && saleId !== null && (
+            <Account
+              saleId={saleId}
+              onDeleted={() => {
+                setSaleId(null);
+                setPersonId(null);
+                setScreen('search');
+              }}
+            />
+          )}
+          {screen === 'account' && saleId === null && (
+            <p className="empty">Pick a sale from Customers to see its account.</p>
+          )}
+          {screen === 'customerProfile' && personId !== null && (
+            <CustomerProfile personId={personId} onOpenAccount={openAccount} />
+          )}
+          {screen === 'customerProfile' && personId === null && (
+            <p className="empty">Pick a customer to see their record.</p>
+          )}
+          {screen === 'settings' && <Settings />}
+        </ErrorBoundary>
       </main>
     </div>
   );

@@ -10,14 +10,18 @@ const PASSWORD_KEY = 'dashboard_password';
 
 export function Dashboard(): JSX.Element {
   const [password, setPassword] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState(false);
 
   useEffect(() => {
-    void api.getSettings().then((settings) => setPassword(settings[PASSWORD_KEY] || ''));
+    api
+      .getSettings()
+      .then((settings) => setPassword(settings[PASSWORD_KEY] || ''))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
   }, []);
 
   if (password === null) {
-    return <p className="empty">Loading…</p>;
+    return <p className={loadError ? 'error' : 'empty'}>{loadError ?? 'Loading…'}</p>;
   }
 
   if (password !== '' && !unlocked) {

@@ -122,17 +122,22 @@ export function allocatedByInstallmentId(db: Db, saleId: number): Record<number,
 }
 
 /**
- * The due date of the oldest installment each payment was applied against —
- * what "on time or late" is judged against. Payments that only cover
- * unapplied credit (advance, opening balance) have no entry here.
+ * The effective due date of the oldest installment each payment was applied
+ * against — what "on time or late" is judged against. Effective means an
+ * extension is honoured when it moved the date later, matching `deriveAccount`,
+ * so time granted before a payment lands is not held against it. Payments that
+ * only cover unapplied credit (advance, opening balance) have no entry here.
  */
 export function earliestDueDateByPaymentId(db: Db, saleId: number): Record<number, IsoDate> {
   const rows = db
     .prepare(
-      `SELECT a.payment_id AS paymentId, MIN(i.due_date) AS dueDate
+      `SELECT a.payment_id AS paymentId,
+              MIN(CASE WHEN e.new_due_date > i.due_date THEN e.new_due_date ELSE i.due_date END)
+                AS dueDate
        FROM allocations a
        JOIN installments i ON i.id = a.installment_id
        JOIN payments p ON p.id = a.payment_id
+       LEFT JOIN extensions e ON e.installment_id = i.id
        WHERE p.sale_id = ? AND a.installment_id IS NOT NULL
        GROUP BY a.payment_id`,
     )
@@ -180,4 +185,67 @@ export function unappliedCredit(db: Db, saleId: number): number {
     )
     .get(saleId) as { total: number };
   return row.total;
+}
+
+/**
+ * Batched forms of `allocatedByInstallmentId`, `unappliedCredit` and
+ * `earliestDueDateByPaymentId`, one query each for every sale rather than one
+ * per khata. Installment and payment ids are unique across the whole table,
+ * so a caller deriving several accounts at once can look each sale's rows up
+ * in these maps directly instead of re-querying per sale (finding SHR-17).
+ */
+export function allocatedByInstallmentIdAll(db: Db): Record<number, number> {
+  const rows = db
+    .prepare(
+      `SELECT installment_id AS installmentId, SUM(amount) AS total
+       FROM allocations
+       WHERE installment_id IS NOT NULL
+       GROUP BY installment_id`,
+    )
+    .all() as { installmentId: number; total: number }[];
+
+  const totals: Record<number, number> = {};
+  for (const row of rows) {
+    totals[row.installmentId] = row.total;
+  }
+  return totals;
+}
+
+export function unappliedCreditBySaleAll(db: Db): Record<number, number> {
+  const rows = db
+    .prepare(
+      `SELECT p.sale_id AS saleId, SUM(a.amount) AS total
+       FROM allocations a
+       JOIN payments p ON p.id = a.payment_id
+       WHERE a.installment_id IS NULL
+       GROUP BY p.sale_id`,
+    )
+    .all() as { saleId: number; total: number }[];
+
+  const totals: Record<number, number> = {};
+  for (const row of rows) {
+    totals[row.saleId] = row.total;
+  }
+  return totals;
+}
+
+export function earliestDueDateByPaymentIdAll(db: Db): Record<number, IsoDate> {
+  const rows = db
+    .prepare(
+      `SELECT a.payment_id AS paymentId,
+              MIN(CASE WHEN e.new_due_date > i.due_date THEN e.new_due_date ELSE i.due_date END)
+                AS dueDate
+       FROM allocations a
+       JOIN installments i ON i.id = a.installment_id
+       LEFT JOIN extensions e ON e.installment_id = i.id
+       WHERE a.installment_id IS NOT NULL
+       GROUP BY a.payment_id`,
+    )
+    .all() as { paymentId: number; dueDate: string }[];
+
+  const dueDates: Record<number, IsoDate> = {};
+  for (const row of rows) {
+    dueDates[row.paymentId] = row.dueDate;
+  }
+  return dueDates;
 }

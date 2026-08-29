@@ -134,7 +134,7 @@ describe('buildCollections', () => {
     expect(buildCollections([candidate(1, 'Partly Behind', acc)], TODAY)[0]!.amountDueNow).toBe(8500);
   });
 
-  it('respects an extension when deciding what is due now', () => {
+  it('keeps an extended account on the list, in its own bucket, with nothing due yet', () => {
     const acc = account({
       installments: [installment(1, '2026-11-05', 8500, 0, 'due', '2026-12-15')],
       outstanding: 8500,
@@ -142,7 +142,68 @@ describe('buildCollections', () => {
     });
     const rows = buildCollections([candidate(1, 'Extended', acc)], TODAY);
 
-    expect(rows).toEqual([]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.bucket).toBe('extended');
+    expect(rows[0]!.amountDueNow).toBe(0);
+    expect(rows[0]!.nextDueDate).toBe('2026-12-15');
+  });
+
+  it('still counts an extended account as overdue when an earlier installment is unpaid', () => {
+    const acc = account({
+      installments: [
+        installment(1, '2026-10-05', 8500, 0, 'overdue'),
+        installment(2, '2026-11-05', 8500, 0, 'due', '2026-12-15'),
+      ],
+      outstanding: 17000,
+      missedCount: 1,
+    });
+    const rows = buildCollections([candidate(1, 'Extended But Behind', acc)], TODAY);
+
+    expect(rows[0]!.bucket).toBe('overdue');
+    expect(rows[0]!.amountDueNow).toBe(8500);
+  });
+
+  it('returns an account to overdue once the extended date has passed', () => {
+    const acc = account({
+      installments: [installment(1, '2026-10-05', 8500, 0, 'overdue', '2026-11-10')],
+      outstanding: 8500,
+      missedCount: 1,
+    });
+    const rows = buildCollections([candidate(1, 'Extension Lapsed', acc)], TODAY);
+
+    expect(rows[0]!.bucket).toBe('overdue');
+    expect(rows[0]!.amountDueNow).toBe(8500);
+  });
+
+  it('does not park an account in extended over an installment that is already paid', () => {
+    const acc = account({
+      installments: [
+        installment(1, '2026-11-05', 8500, 8500, 'paid', '2026-12-15'),
+        installment(2, '2027-03-05', 8500, 0, 'due'),
+      ],
+      outstanding: 8500,
+    });
+
+    expect(buildCollections([candidate(1, 'Paid Extension', acc)], TODAY)).toEqual([]);
+  });
+
+  it('sorts extended accounts below the ones that still need chasing', () => {
+    const extended = account({
+      installments: [installment(1, '2026-11-05', 8500, 0, 'due', '2026-12-15')],
+      outstanding: 8500,
+    });
+    const overdue = account({
+      installments: [installment(1, '2026-11-05', 8500, 0, 'overdue')],
+      outstanding: 8500,
+      missedCount: 1,
+    });
+
+    const rows = buildCollections(
+      [candidate(1, 'Extended', extended), candidate(2, 'Overdue', overdue)],
+      TODAY,
+    );
+
+    expect(rows.map((r) => r.customerName)).toEqual(['Overdue', 'Extended']);
   });
 
   it('flags an account that carries an extension', () => {

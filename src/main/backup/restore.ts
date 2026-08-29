@@ -36,14 +36,12 @@ function clearStaleWalFiles(dbFile: string): void {
 }
 
 /**
- * Files only — no database handle, no Electron. The caller closes the database
- * before calling and restarts the app afterwards, which keeps this testable.
+ * Opens the zip and confirms it actually holds a database, without touching
+ * anything else. Callers use this to fail before giving up something they
+ * cannot get back — see `performRestore` in `services/backup.ts`, which runs
+ * this before closing the live database handle.
  */
-export function restoreSnapshot(
-  paths: AppPaths,
-  destination: string,
-  snapshotFile: string,
-): RestoreResult {
+export function openSnapshotZip(snapshotFile: string): { zip: AdmZip; entry: AdmZip.IZipEntry } {
   if (!existsSync(snapshotFile)) {
     throw new Error(`Backup file not found: ${snapshotFile}`);
   }
@@ -61,6 +59,20 @@ export function restoreSnapshot(
   if (!entry) {
     throw new Error(`${basename(snapshotFile)} is not a usable backup`);
   }
+
+  return { zip, entry };
+}
+
+/**
+ * Files only — no database handle, no Electron. The caller closes the database
+ * before calling and restarts the app afterwards, which keeps this testable.
+ */
+export function restoreSnapshot(
+  paths: AppPaths,
+  destination: string,
+  snapshotFile: string,
+): RestoreResult {
+  const { zip, entry } = openSnapshotZip(snapshotFile);
 
   // Keep what is about to be replaced, so a restore chosen by mistake is
   // itself reversible.

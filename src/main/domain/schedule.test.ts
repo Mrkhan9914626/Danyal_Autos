@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { generateScheduleByAmount, generateScheduleByCount, scheduleFromRows } from './schedule';
+import {
+  generateScheduleByAmount,
+  generateScheduleByCount,
+  scheduleFromRows,
+  MIN_INSTALLMENT_AMOUNT,
+  MAX_INSTALLMENT_COUNT,
+} from './schedule';
 import { sumRupees } from './money';
 
 describe('generateScheduleByAmount', () => {
@@ -37,10 +43,61 @@ describe('generateScheduleByAmount', () => {
     ]);
   });
 
-  it('rejects a zero installment amount', () => {
-    expect(() => generateScheduleByAmount(145000, 0, '2026-09-05')).toThrow(
-      'Installment amount must be at least 1 rupee',
-    );
+  /**
+   * The row count is the baqaya divided by the installment, so a slipped digit
+   * here is what turns one khata into a schedule nothing can draw.
+   */
+  describe('the floor under a generated installment', () => {
+    it('rejects a zero installment amount', () => {
+      expect(() => generateScheduleByAmount(145000, 0, '2026-09-05')).toThrow(
+        'An installment must be at least Rs 2,000',
+      );
+    });
+
+    it('rejects the slipped digit that used to make 100,000 rows', () => {
+      expect(() => generateScheduleByAmount(100000, 1, '2026-09-05')).toThrow(
+        'An installment must be at least Rs 2,000',
+      );
+    });
+
+    it('says why, so the figure does not look arbitrary', () => {
+      expect(() => generateScheduleByAmount(145000, 1, '2026-09-05')).toThrow(
+        /thousands of rows/,
+      );
+    });
+
+    it('rejects anything under the floor, not just the obvious typos', () => {
+      expect(() => generateScheduleByAmount(145000, 1999, '2026-09-05')).toThrow(
+        'An installment must be at least Rs 2,000',
+      );
+    });
+
+    it('accepts the floor itself', () => {
+      const rows = generateScheduleByAmount(145000, MIN_INSTALLMENT_AMOUNT, '2026-09-05');
+      expect(rows).toHaveLength(73);
+    });
+
+    it('leaves every figure the showroom actually writes alone', () => {
+      expect(() => generateScheduleByAmount(145000, 8500, '2026-09-05')).not.toThrow();
+      expect(() => generateScheduleByAmount(400000, 4000, '2026-09-05')).not.toThrow();
+    });
+
+    /**
+     * The floor alone leaves the other input unbounded: rows are the baqaya
+     * divided by the installment, so a sale price typed with extra zeros still
+     * explodes at a perfectly legal Rs 2,000. The ceiling is what closes it.
+     */
+    it('refuses a legal installment against a baqaya with an extra zero', () => {
+      expect(() =>
+        generateScheduleByAmount(1_850_000, MIN_INSTALLMENT_AMOUNT, '2026-09-05'),
+      ).toThrow('A schedule cannot run past 100 installments');
+    });
+
+    it('names the length it came to, so the wrong figure is findable', () => {
+      expect(() =>
+        generateScheduleByAmount(1_850_000, MIN_INSTALLMENT_AMOUNT, '2026-09-05'),
+      ).toThrow(/comes to 925/);
+    });
   });
 
   it('rejects a zero baqaya', () => {
@@ -88,6 +145,40 @@ describe('generateScheduleByCount', () => {
       'Installment count must be at least 1',
     );
   });
+
+  /**
+   * The other door into the same crash. A floor on the installment amount does
+   * nothing here — the count is stated outright, so it needs its own ceiling.
+   */
+  describe('the ceiling on a stated count', () => {
+    it('rejects the slipped digit that used to make 100,000 rows', () => {
+      expect(() => generateScheduleByCount(1_000_000, 100000, '2026-09-05')).toThrow(
+        'A schedule cannot run past 100 installments',
+      );
+    });
+
+    it('names the length it came to', () => {
+      expect(() => generateScheduleByCount(1_000_000, 100000, '2026-09-05')).toThrow(
+        /comes to 1,00,000|comes to 100,000/,
+      );
+    });
+
+    it('rejects one past the ceiling, not just the obvious typos', () => {
+      expect(() => generateScheduleByCount(1_000_000, 101, '2026-09-05')).toThrow(
+        'A schedule cannot run past 100 installments',
+      );
+    });
+
+    it('accepts the ceiling itself', () => {
+      const rows = generateScheduleByCount(1_000_000, MAX_INSTALLMENT_COUNT, '2026-09-05');
+      expect(rows).toHaveLength(100);
+    });
+
+    it('leaves every plan the showroom actually writes alone', () => {
+      expect(() => generateScheduleByCount(145000, 18, '2026-09-05')).not.toThrow();
+      expect(() => generateScheduleByCount(400000, 60, '2026-09-05')).not.toThrow();
+    });
+  });
 });
 
 describe('scheduleFromRows', () => {
@@ -133,6 +224,16 @@ describe('scheduleFromRows', () => {
   it('rejects an empty schedule', () => {
     expect(() => scheduleFromRows([], 100000)).toThrow(
       'A Muddat schedule needs at least one installment',
+    );
+  });
+
+  it('holds to the same ceiling as a generated one, so the cap is an invariant', () => {
+    const rows = Array.from({ length: 101 }, (_, i) => ({
+      dueDate: `2026-09-${String((i % 28) + 1).padStart(2, '0')}`,
+      amount: 1000,
+    }));
+    expect(() => scheduleFromRows(rows, 101000)).toThrow(
+      'A schedule cannot run past 100 installments',
     );
   });
 

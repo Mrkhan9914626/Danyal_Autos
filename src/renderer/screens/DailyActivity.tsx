@@ -5,6 +5,7 @@ import { Money } from '../components/Money';
 import { Field } from '../components/Field';
 import { DateInput } from '../components/DateInput';
 import type { DayActivity as DayActivityData } from '../../main/services/activity';
+import { todayLocal } from '../today';
 
 const KIND_LABELS: Record<string, string> = {
   advance: 'Advance',
@@ -20,12 +21,17 @@ function timeOf(paidAt: string): string {
 }
 
 export function DailyActivity(): JSX.Element {
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => todayLocal());
   const [day, setDay] = useState<DayActivityData | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-    void api.dayActivity({ date }).then(setDay);
+    setError(null);
+    api
+      .dayActivity({ date })
+      .then(setDay)
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, [date]);
 
   return (
@@ -38,7 +44,13 @@ export function DailyActivity(): JSX.Element {
         </Field>
       </div>
 
-      {day && (
+      {error && (
+        <div className="panel">
+          <p className="error">{error}</p>
+        </div>
+      )}
+
+      {day && !error && (
         <>
           <div className="panel">
             <div className="row">

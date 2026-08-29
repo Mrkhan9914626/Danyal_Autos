@@ -8,6 +8,34 @@ export interface ScheduleRow {
   amount: number;
 }
 
+/**
+ * The floor under a generated installment. Row count is the baqaya divided by
+ * this figure, so without it a slipped digit — `1` where `1000` was meant —
+ * turns a 100,000 rupee baqaya into 100,000 schedule rows, and an Account
+ * screen that never finishes drawing.
+ *
+ * Rs 2,000 sits well below any figure the showroom actually writes: the
+ * longest plans run to about 4,000 a month, so nothing legitimate is refused.
+ */
+export const MIN_INSTALLMENT_AMOUNT = 2000;
+
+/**
+ * The ceiling on how many rows any schedule may hold, whichever door it came
+ * through. The floor above only bounds the schedules built from an amount;
+ * a count is the other way in, and `100` typed as `1000` explodes just the
+ * same. A hundred monthly payments is over eight years — far beyond any plan
+ * the showroom writes — so this refuses only mistakes.
+ */
+export const MAX_INSTALLMENT_COUNT = 100;
+
+function assertWithinMaximum(count: number): void {
+  if (count > MAX_INSTALLMENT_COUNT) {
+    throw new Error(
+      `A schedule cannot run past ${MAX_INSTALLMENT_COUNT} installments, and this one comes to ${count.toLocaleString('en-PK')}.`,
+    );
+  }
+}
+
 function assertBaqaya(baqaya: number): void {
   if (!Number.isInteger(baqaya) || baqaya < 1) {
     throw new Error('Baqaya Raqam must be at least 1 rupee');
@@ -33,12 +61,21 @@ export function generateScheduleByAmount(
   firstDueDate: IsoDate,
 ): ScheduleRow[] {
   assertBaqaya(baqaya);
-  if (!Number.isInteger(installmentAmount) || installmentAmount < 1) {
-    throw new Error('Installment amount must be at least 1 rupee');
+  if (!Number.isInteger(installmentAmount) || installmentAmount < MIN_INSTALLMENT_AMOUNT) {
+    throw new Error(
+      `An installment must be at least Rs ${MIN_INSTALLMENT_AMOUNT.toLocaleString('en-PK')}. ` +
+        'A smaller figure would split this khata into thousands of rows.',
+    );
   }
 
   const whole = Math.floor(baqaya / installmentAmount);
   const remainder = baqaya - whole * installmentAmount;
+
+  // Counted before the array is built, because allocating it is itself the cost
+  // this guards against. The floor alone does not close this door: rows are the
+  // baqaya divided by the installment, and a sale price typed with two extra
+  // zeros still runs to thousands of rows at a perfectly legal Rs 2,000.
+  assertWithinMaximum(whole + (remainder > 0 ? 1 : 0));
 
   const amounts = Array<number>(whole).fill(installmentAmount);
   if (remainder > 0) {
@@ -61,6 +98,7 @@ export function generateScheduleByCount(
   if (!Number.isInteger(count) || count < 1) {
     throw new Error('Installment count must be at least 1');
   }
+  assertWithinMaximum(count);
   if (count > baqaya) {
     throw new Error(`Cannot split ${baqaya} rupees into ${count} installments`);
   }
@@ -85,6 +123,9 @@ export function scheduleFromRows(
   if (rows.length === 0) {
     throw new Error('A Muddat schedule needs at least one installment');
   }
+  // Hand-entered a row at a time, so this is the least likely door of the three
+  // — but the cap is only an invariant if it holds on all of them.
+  assertWithinMaximum(rows.length);
   for (const row of rows) {
     if (!Number.isInteger(row.amount) || row.amount < 1) {
       throw new Error('Every installment amount must be at least 1 rupee');

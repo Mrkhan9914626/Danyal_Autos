@@ -5,6 +5,7 @@ import { insertPerson } from './people';
 import { insertMotorcycle } from './motorcycles';
 import { insertSale } from './sales';
 import { insertInstallments, listInstallmentsBySale } from './installments';
+import { grantExtension } from './extensions';
 import {
   insertPayment,
   insertAllocations,
@@ -198,6 +199,49 @@ describe('payments repository', () => {
     ]);
 
     expect(earliestDueDateByPaymentId(db, saleId)[paymentId]).toBe('2026-09-05');
+  });
+
+  it('uses the extended date when an installment has been given more time', () => {
+    grantExtension(db, {
+      installmentId: installmentIds[0]!, newDueDate: '2026-09-20', grantedOn: '2026-09-01',
+    });
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 8500,
+      paidAt: '2026-09-18T14:30:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [{ installmentId: installmentIds[0]!, amount: 8500 }]);
+
+    expect(earliestDueDateByPaymentId(db, saleId)).toEqual({ [paymentId]: '2026-09-20' });
+  });
+
+  it('ignores an extension that is not later than the original due date', () => {
+    grantExtension(db, {
+      installmentId: installmentIds[0]!, newDueDate: '2026-08-30', grantedOn: '2026-08-25',
+    });
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 8500,
+      paidAt: '2026-09-05T14:30:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [{ installmentId: installmentIds[0]!, amount: 8500 }]);
+
+    expect(earliestDueDateByPaymentId(db, saleId)).toEqual({ [paymentId]: '2026-09-05' });
+  });
+
+  it('compares effective dates, so an extended first installment can stop being the oldest', () => {
+    // Installment 1 (5 Sep) is pushed past installment 2 (5 Oct).
+    grantExtension(db, {
+      installmentId: installmentIds[0]!, newDueDate: '2026-10-15', grantedOn: '2026-09-01',
+    });
+    const paymentId = insertPayment(db, {
+      saleId, receiptNo: 'R-0001', amount: 17000,
+      paidAt: '2026-10-20T14:30:00.000Z', kind: 'installment', method: 'cash',
+    });
+    insertAllocations(db, paymentId, [
+      { installmentId: installmentIds[0]!, amount: 8500 },
+      { installmentId: installmentIds[1]!, amount: 8500 },
+    ]);
+
+    expect(earliestDueDateByPaymentId(db, saleId)[paymentId]).toBe('2026-10-05');
   });
 
   it('has no due date for a payment that only became unapplied credit', () => {

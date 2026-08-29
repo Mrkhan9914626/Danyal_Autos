@@ -1,12 +1,19 @@
 import type { Db } from '../db/connection';
 import type { ChitStatus, IsoDate, IsoTimestamp, StockStatus } from '../domain/types';
 import {
+  deleteMotorcycle,
+  findMotorcycleById,
   insertMotorcycle,
   listMotorcycles,
   setChitStatus,
   type MotorcycleRow,
 } from '../repositories/motorcycles';
-import { indexEntity } from '../repositories/searchIndex';
+import { indexEntity, removeEntityFromIndex } from '../repositories/searchIndex';
+import {
+  listSaleIdsByMotorcycle,
+  listPaymentIdsBySale,
+  deleteSaleWithHistory,
+} from '../repositories/saleDeletion';
 
 /**
  * better-sqlite3 reports duplicates as `UNIQUE constraint failed:
@@ -132,4 +139,45 @@ export function listStock(
 
 export function receiveChit(db: Db, motorcycleId: number): void {
   setChitStatus(db, motorcycleId, 'received');
+}
+
+export interface RemovedMotorcycle {
+  contractsDeleted: number;
+  paymentsDeleted: number;
+}
+
+/**
+ * Taking a motorcycle out of the khata for good — a bike entered by mistake, or
+ * one that never arrived. An unsold bike goes on its own. A sold one cannot:
+ * `foreign_keys` is ON, so its contract has to go first, and with it the
+ * installments, payments and everything hanging off those. The counts come back
+ * so the window can say afterwards how much went.
+ *
+ * The customer stays on file. They may hold other contracts, and a person is
+ * worth keeping either way — only what was tied to this bike is erased.
+ */
+export function removeMotorcycle(db: Db, motorcycleId: number): RemovedMotorcycle {
+  if (!findMotorcycleById(db, motorcycleId)) {
+    throw new Error(`Motorcycle ${motorcycleId} not found`);
+  }
+
+  return db.transaction(() => {
+    const saleIds = listSaleIdsByMotorcycle(db, motorcycleId);
+    let paymentsDeleted = 0;
+
+    for (const saleId of saleIds) {
+      for (const paymentId of listPaymentIdsBySale(db, saleId)) {
+        removeEntityFromIndex(db, 'payment', paymentId);
+        paymentsDeleted += 1;
+      }
+
+      deleteSaleWithHistory(db, saleId);
+      removeEntityFromIndex(db, 'sale', saleId);
+    }
+
+    removeEntityFromIndex(db, 'motorcycle', motorcycleId);
+    deleteMotorcycle(db, motorcycleId);
+
+    return { contractsDeleted: saleIds.length, paymentsDeleted };
+  })();
 }

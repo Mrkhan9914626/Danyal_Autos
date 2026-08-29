@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { api } from '../ipc';
 import { Money } from '../components/Money';
 import type { PersonRow } from '../../main/repositories/people';
 import type { CustomerHistory } from '../../main/services/customerHistory';
 
+/**
+ * A read-only look at one person and everything they have bought. Correcting
+ * their details or removing them is done from the account of one of their
+ * sales, where the contract those details belong to is on screen beside them.
+ */
 export function CustomerProfile({
   personId,
   onOpenAccount,
@@ -16,21 +21,32 @@ export function CustomerProfile({
   const [history, setHistory] = useState<CustomerHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const load = useCallback(
+    () =>
+      Promise.all([api.getPerson({ personId }), api.customerHistory({ personId })])
+        .then(([personResult, historyResult]) => {
+          setPerson(personResult);
+          setHistory(historyResult);
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : String(err))),
+    [personId],
+  );
+
   useEffect(() => {
     setPerson(null);
     setHistory(null);
     setError(null);
 
-    Promise.all([api.getPerson({ personId }), api.customerHistory({ personId })])
-      .then(([personResult, historyResult]) => {
-        setPerson(personResult);
-        setHistory(historyResult);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-  }, [personId]);
+    void load();
+  }, [load]);
 
   if (error) return <p className="error">{error}</p>;
   if (!person) return <p className="empty">Loading…</p>;
+
+  // Late payments and extensions can only happen on a khata. A customer who
+  // has only ever paid cash has no such record, so the two columns are left
+  // out entirely rather than shown as a row of zeroes.
+  const showCreditColumns = history?.contracts.some((c) => c.type === 'installment') ?? false;
 
   return (
     <>
@@ -38,6 +54,10 @@ export function CustomerProfile({
 
       <div className="panel">
         <div className="row">
+          <div>
+            <div className="field-label">Father Name</div>
+            <div>{person.fatherName ?? '—'}</div>
+          </div>
           <div>
             <div className="field-label">CNIC</div>
             <div>{person.cnic ?? '—'}</div>
@@ -78,8 +98,10 @@ export function CustomerProfile({
             <thead>
               <tr>
                 <th>Khata</th><th>Date</th><th>Motorcycle</th>
-                <th className="num">Price</th><th className="num">Late</th>
-                <th className="num">Extensions</th><th>Status</th>
+                <th className="num">Price</th>
+                {showCreditColumns && <th className="num">Late</th>}
+                {showCreditColumns && <th className="num">Extensions</th>}
+                <th className="pad-left">Status</th>
                 <th />
               </tr>
             </thead>
@@ -90,9 +112,17 @@ export function CustomerProfile({
                   <td>{contract.saleDate}</td>
                   <td>{contract.motorcycle}</td>
                   <td className="num"><Money amount={contract.salePrice} /></td>
-                  <td className="num">{contract.latePaymentCount}</td>
-                  <td className="num">{contract.extensionCount}</td>
-                  <td>{contract.isComplete ? 'Settled' : 'Active'}</td>
+                  {showCreditColumns && (
+                    <td className="num">
+                      {contract.type === 'installment' ? contract.latePaymentCount : '—'}
+                    </td>
+                  )}
+                  {showCreditColumns && (
+                    <td className="num">
+                      {contract.type === 'installment' ? contract.extensionCount : '—'}
+                    </td>
+                  )}
+                  <td className="pad-left">{contract.isComplete ? 'Settled' : 'Active'}</td>
                   <td>
                     <button className="btn-outline btn-open" onClick={() => onOpenAccount(contract.saleId)}>
                       Open
@@ -102,7 +132,7 @@ export function CustomerProfile({
               ))}
               {history.contracts.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="empty">
+                  <td colSpan={showCreditColumns ? 8 : 6} className="empty">
                     This person has no purchases of their own yet.
                   </td>
                 </tr>

@@ -61,3 +61,16 @@ export function extensionsByInstallmentId(db: Db, saleId: number): Record<number
   }
   return map;
 }
+
+/** Every extension in the database, keyed by installment id — installment ids are unique across sales, so this covers every khata in one query. */
+export function allExtensionsByInstallmentId(db: Db): Record<number, IsoDate> {
+  const rows = db
+    .prepare('SELECT installment_id AS installmentId, new_due_date AS newDueDate FROM extensions')
+    .all() as { installmentId: number; newDueDate: string }[];
+
+  const map: Record<number, IsoDate> = {};
+  for (const row of rows) {
+    map[row.installmentId] = row.newDueDate;
+  }
+  return map;
+}

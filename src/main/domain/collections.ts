@@ -3,7 +3,7 @@ import type { IsoDate, SaleType } from './types';
 import { isOnOrBefore } from './dates';
 import { sumRupees } from './money';
 
-export type CollectionBucket = 'defaulter' | 'overdue' | 'dueSoon';
+export type CollectionBucket = 'defaulter' | 'overdue' | 'extended' | 'dueSoon';
 
 export interface CollectionCandidate {
   saleId: number;
@@ -28,6 +28,7 @@ const BUCKET_ORDER: Record<CollectionBucket, number> = {
   defaulter: 0,
   overdue: 1,
   dueSoon: 2,
+  extended: 3,
 };
 
 /** Days from `today`, inclusive, using the same clamped calendar as schedules. */
@@ -73,6 +74,11 @@ export function buildCollections(
       bucket = 'defaulter';
     } else if (account.missedCount > 0) {
       bucket = 'overdue';
+    } else if (unpaid.some((i) => i.isExtended)) {
+      // Given more time, so nothing is late right now — but the owner still
+      // wants to find them. They drop back into overdue on their own once the
+      // new date passes, because status is recomputed from `today` every read.
+      bucket = 'extended';
     } else if (nextDueDate && withinDays(nextDueDate, today, dueSoonDays)) {
       bucket = 'dueSoon';
     } else {

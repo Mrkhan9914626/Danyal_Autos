@@ -10,7 +10,7 @@ import {
 } from '../domain/dashboard';
 import { listSales } from '../repositories/sales';
 import { listAllPayments } from '../repositories/payments';
-import { getAccount } from './payments';
+import { getAccountsBySale } from './payments';
 
 export interface DashboardView extends DashboardFigures {
   activeSaleCount: number;
@@ -26,12 +26,14 @@ export interface CollectionsChartView {
  * their advance is still income, because the money genuinely arrived.
  */
 export function getDashboard(db: Db, today: IsoDate): DashboardView {
+  const sales = listSales(db);
+  const accounts = getAccountsBySale(db, today, sales);
   const activeSales: ActiveSaleInput[] = [];
 
-  for (const sale of listSales(db)) {
+  for (const sale of sales) {
     if (sale.type === 'cash') continue;
 
-    const account = getAccount(db, sale.id, today);
+    const account = accounts.get(sale.id)!;
     if (account.isComplete) continue;
 
     activeSales.push({

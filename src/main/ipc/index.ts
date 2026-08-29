@@ -1,29 +1,33 @@
-import { app, ipcMain } from 'electron';
+import { app, dialog, ipcMain } from 'electron';
 import type { ZodType } from 'zod';
 import { ZodError } from 'zod';
 import type { Db } from '../db/connection';
 import type { AppPaths } from '../paths';
 import type { Logger } from '../logger';
 import * as schemas from './schemas';
-import { addMotorcycleBatch, listStock, receiveChit } from '../services/stock';
+import { addMotorcycleBatch, listStock, receiveChit, removeMotorcycle } from '../services/stock';
 import {
   createPerson,
   getPerson,
+  updatePersonDetails,
+  removePerson,
   attachCnicImage,
   listAllPeople,
   listPeopleNeedingCnicImage,
 } from '../services/people';
-import { createSale } from '../services/sales';
-import { recordPayment, getAccount } from '../services/payments';
+import { createSale, receiveCustomerChit } from '../services/sales';
+import { recordPayment, getAccount, searchPayableAccounts } from '../services/payments';
 import { searchIndex } from '../repositories/searchIndex';
-import { getAllSettings, setSetting } from '../repositories/settings';
-import { storeCnicImage } from '../files/images';
+import { getAllSettings, setSetting, setManySettings } from '../repositories/settings';
+import { storeCnicImage, deleteStoredImage } from '../files/images';
+import { verifyOwnerPassword } from '../services/ownerPassword';
 import { printReceipt } from '../printing/receipt';
 import { printContract } from '../printing/contract';
 import { getDashboard, getCollectionsChart } from '../services/dashboard';
 import {
   listCollections,
   grantInstallmentExtension,
+  extendOverdueInstallments,
   logCollectionCall,
   dismissCollectionAlert,
   getCallHistory,
@@ -31,6 +35,7 @@ import {
 import { getDayActivity, listCompletedSales } from '../services/activity';
 import { getCustomerHistory } from '../services/customerHistory';
 import { runBackup, getBackupStatus, performRestore } from '../services/backup';
+import { todayLocal } from '../domain/dates';
 
 export interface IpcContext {
   db: Db;
@@ -40,16 +45,30 @@ export interface IpcContext {
 
 /** The showroom PC's clock is the source of "today" — never the domain layer's. */
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocal();
 }
 
 function nowTimestamp(): string {
   return new Date().toISOString();
 }
 
+/**
+ * A local, timezone-less instant — no trailing `Z`. `paid_at` is bucketed by
+ * its own date prefix (Daily Activity, settledOn), so it has to read as the
+ * showroom's own day, not a UTC one that can roll over mid-shift. A bare
+ * `YYYY-MM-DDTHH:mm:ss` string is parsed back as local time by `Date`
+ * (and by every screen that reformats it for display), so this stays
+ * self-consistent end to end.
+ */
+function localTimestamp(): string {
+  const d = new Date();
+  const pad = (n: number, len = 2): string => String(n).padStart(len, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+}
+
 /** A backdated payment keeps today's real time-of-day; only the calendar date is overridden. */
 function timestampOnDate(date: string): string {
-  return `${date}T${nowTimestamp().slice(11)}`;
+  return `${date}T${localTimestamp().slice(11)}`;
 }
 
 /** Remove undefined properties from object type and runtime. */
@@ -97,11 +116,32 @@ export function registerIpcHandlers(context: IpcContext): void {
     receiveChit(db, motorcycleId),
   );
 
+  handle('stock:delete', schemas.deleteMotorcycleSchema, ({ motorcycleId, password }) => {
+    verifyOwnerPassword(db, password);
+    return removeMotorcycle(db, motorcycleId);
+  });
+
   handle('people:create', schemas.createPersonSchema, (person) =>
     createPerson(db, person, nowTimestamp()),
   );
 
   handle('people:get', schemas.personIdSchema, ({ personId }) => getPerson(db, personId));
+
+  handle('people:update', schemas.updatePersonSchema, ({ personId, password, ...edit }) => {
+    verifyOwnerPassword(db, password);
+    updatePersonDetails(db, personId, edit);
+  });
+
+  handle('people:delete', schemas.deletePersonSchema, ({ personId, password }) => {
+    verifyOwnerPassword(db, password);
+    const removed = removePerson(db, personId);
+    if (removed.cnicFrontPath) {
+      deleteStoredImage(paths.dataDir, removed.cnicFrontPath);
+    }
+    for (const photo of removed.strandedGuarantorPhotos) {
+      deleteStoredImage(paths.dataDir, photo);
+    }
+  });
 
   handle('people:list', schemas.noPayloadSchema, () => listAllPeople(db));
 
@@ -119,8 +159,12 @@ export function registerIpcHandlers(context: IpcContext): void {
     createSale(db, stripUndefined(input), nowTimestamp()),
   );
 
+  handle('sales:receiveCustomerChit', schemas.receiveCustomerChitSchema, ({ saleId }) =>
+    receiveCustomerChit(db, saleId),
+  );
+
   handle('payments:record', schemas.recordPaymentSchema, ({ paidOn, ...input }) =>
-    recordPayment(db, { ...input, paidAt: paidOn ? timestampOnDate(paidOn) : nowTimestamp() }, today()),
+    recordPayment(db, { ...input, paidAt: paidOn ? timestampOnDate(paidOn) : localTimestamp() }, today()),
   );
 
   handle('payments:account', schemas.saleIdSchema, ({ saleId }) =>
@@ -129,11 +173,29 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('search:query', schemas.searchSchema, ({ query }) => searchIndex(db, query));
 
+  handle('payments:searchAccounts', schemas.searchSchema, ({ query }) =>
+    searchPayableAccounts(db, query),
+  );
+
   handle('settings:getAll', schemas.noPayloadSchema, () => getAllSettings(db));
 
   handle('settings:set', schemas.setSettingSchema, ({ key, value }) =>
     setSetting(db, key, value),
   );
+
+  handle('settings:setMany', schemas.setManySettingsSchema, ({ entries }) =>
+    setManySettings(db, entries),
+  );
+
+  // No parent window is passed: the app only ever has the one, and Electron
+  // shows an unattached dialog just fine.
+  handle('settings:pickBackupFolder', schemas.noPayloadSchema, async () => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openDirectory', 'createDirectory'],
+      title: 'Choose Backup Folder',
+    });
+    return { path: result.canceled ? null : result.filePaths[0] };
+  });
 
   handle('print:receipt', schemas.printReceiptSchema, ({ paymentId }) =>
     printReceipt(db, paymentId),
@@ -145,6 +207,10 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   handle('collections:grantExtension', schemas.grantExtensionSchema, (input) =>
     grantInstallmentExtension(db, input, today()),
+  );
+
+  handle('collections:extendOverdue', schemas.extendOverdueSchema, (input) =>
+    extendOverdueInstallments(db, input, today()),
   );
 
   handle('collections:logCall', schemas.logCallSchema, (input) =>
@@ -188,10 +254,18 @@ export function registerIpcHandlers(context: IpcContext): void {
   );
 
   handle('backup:restore', schemas.restoreSchema, ({ snapshotFile }) => {
-    const result = performRestore(paths, db, snapshotFile);
-    // The database handle is gone; the app must come back up on the new file.
-    app.relaunch();
-    app.exit(0);
-    return result;
+    try {
+      return performRestore(paths, db, snapshotFile);
+    } finally {
+      // performRestore validates the backup before closing db, so a rejected
+      // backup never reaches here with the handle closed. But a failure
+      // *after* that close (mid file-copy, disk full) would otherwise strand
+      // the app on a closed handle with no failure path back to a working
+      // one — relaunching unconditionally once db is closed covers that too.
+      if (!db.open) {
+        app.relaunch();
+        app.exit(0);
+      }
+    }
   });
 }

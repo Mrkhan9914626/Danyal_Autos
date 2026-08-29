@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   showroom_phone: '',
   receipt_prefix: 'R-',
   receipt_counter: '0',
+  cash_khata_counter: '0',
   defaulter_threshold: '2',
   backup_folder: '',
   backup_retention: '60',
@@ -38,6 +39,19 @@ export function setSetting(db: Db, key: string, value: string): void {
   ).run(key, value);
 }
 
+/**
+ * Writes a whole batch of settings in one transaction, so a failure partway
+ * through — on this key or a later one — leaves every key in the batch as it
+ * was, rather than a mix of old and new values.
+ */
+export function setManySettings(db: Db, entries: { key: string; value: string }[]): void {
+  db.transaction(() => {
+    for (const { key, value } of entries) {
+      setSetting(db, key, value);
+    }
+  })();
+}
+
 export function getAllSettings(db: Db): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM settings').all() as {
     key: string;
@@ -59,4 +73,16 @@ export function nextReceiptNumber(db: Db): string {
   const counter = Number(getSetting(db, 'receipt_counter')) + 1;
   setSetting(db, 'receipt_counter', String(counter));
   return `${getSetting(db, 'receipt_prefix')}${String(counter).padStart(4, '0')}`;
+}
+
+/**
+ * A cash sale has no khata to number, but every sale still needs a handle for
+ * receipts, search and the contract. Same transaction rule as the receipt
+ * counter: called inside the caller's transaction, so a failed sale burns
+ * nothing.
+ */
+export function nextCashKhataNumber(db: Db): string {
+  const counter = Number(getSetting(db, 'cash_khata_counter')) + 1;
+  setSetting(db, 'cash_khata_counter', String(counter));
+  return `C-${String(counter).padStart(4, '0')}`;
 }

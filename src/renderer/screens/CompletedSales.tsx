@@ -17,10 +17,14 @@ export function CompletedSales({
   onOpenAccount: (saleId: number) => void;
 }): JSX.Element {
   const [rows, setRows] = useState<CompletedSale[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
 
   useEffect(() => {
-    void api.completedSales().then(setRows);
+    api
+      .completedSales()
+      .then(setRows)
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
 
   const q = query.trim().toLowerCase();
@@ -44,6 +48,12 @@ export function CompletedSales({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+
+      {error && (
+        <div className="panel">
+          <p className="error">{error}</p>
+        </div>
+      )}
 
       <div className="panel">
         <table>
@@ -69,7 +79,7 @@ export function CompletedSales({
                 <td><button className="btn-outline btn-open" onClick={() => onOpenAccount(row.saleId)}>Open</button></td>
               </tr>
             ))}
-            {visible.length === 0 && (
+            {visible.length === 0 && !error && (
               <tr><td colSpan={9} className="empty">{q ? 'No matching completed sales.' : 'No completed sales yet.'}</td></tr>
             )}
           </tbody>

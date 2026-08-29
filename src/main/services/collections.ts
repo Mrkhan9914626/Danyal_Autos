@@ -12,7 +12,7 @@ import {
 } from '../repositories/collectionCalls';
 import { dismissAlert, activeDismissalBySaleId } from '../repositories/dismissals';
 import { isOnOrBefore } from '../domain/dates';
-import { getAccount } from './payments';
+import { getAccount, getAccountsBySale } from './payments';
 
 /**
  * Builds the call list. Every account is derived fresh, which is the whole
@@ -26,11 +26,13 @@ export function listCollections(
 ): CollectionRow[] {
   const dismissals = activeDismissalBySaleId(db, today);
   const lastCalls = lastCallBySaleId(db);
+  const sales = listSales(db);
+  const accounts = getAccountsBySale(db, today, sales);
 
-  const candidates = listSales(db)
+  const candidates = sales
     .filter((sale) => sale.type !== 'cash')
     .map((sale) => {
-      const account = getAccount(db, sale.id, today);
+      const account = accounts.get(sale.id)!;
       return {
         saleId: sale.id,
         khataNumber: sale.khataNumber,
@@ -68,6 +70,55 @@ export function grantInstallmentExtension(
     reason: input.reason ?? null,
     grantedOn: today,
   });
+}
+
+/**
+ * Extends every installment the customer is currently behind on to one new
+ * date. The owner gives time on the whole arrears at once, which is what
+ * makes the account leave the chase list: moving a single installment leaves
+ * the rest overdue, so the alert simply stays put.
+ *
+ * Payments not yet due keep their own dates. The deal being struck is "clear
+ * what you owe by this date", not "stop paying until then".
+ */
+export function extendOverdueInstallments(
+  db: Db,
+  input: { saleId: number; newDueDate: IsoDate; reason?: string | null },
+  today: IsoDate,
+): number {
+  const account = getAccount(db, input.saleId, today);
+  const overdue = account.installments.filter((i) => i.status === 'overdue');
+
+  // Nothing late yet — a due-soon row, or one already extended. Move the next
+  // payment instead, so the button still does the obvious thing.
+  const targets =
+    overdue.length > 0
+      ? overdue
+      : account.installments.filter((i) => i.status !== 'paid').slice(0, 1);
+
+  if (targets.length === 0) {
+    throw new Error('This account is settled, so there is nothing left to extend');
+  }
+
+  // Judged against the latest arrear: clearing that one clears them all, and
+  // it keeps the rule identical to extending a single installment.
+  const latestOriginalDue = targets.map((i) => i.dueDate).sort().at(-1)!;
+  if (isOnOrBefore(input.newDueDate, latestOriginalDue)) {
+    throw new Error('An extension must move the due date later');
+  }
+
+  db.transaction(() => {
+    for (const target of targets) {
+      grantExtension(db, {
+        installmentId: target.id,
+        newDueDate: input.newDueDate,
+        reason: input.reason ?? null,
+        grantedOn: today,
+      });
+    }
+  })();
+
+  return targets.length;
 }
 
 export function logCollectionCall(

@@ -39,12 +39,25 @@ export function Settings(): JSX.Element {
     Number(values.receipt_counter) + 1,
   ).padStart(4, '0')}`;
 
+  async function pickBackupFolder(): Promise<void> {
+    setError(null);
+    try {
+      const { path } = await api.pickBackupFolder();
+      if (path) {
+        setValues({ ...values!, backup_folder: path });
+        setSaved(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async function save(): Promise<void> {
     setError(null);
     try {
-      for (const { key } of EDITABLE) {
-        await api.setSetting({ key, value: values![key] ?? '' });
-      }
+      await api.setManySettings({
+        entries: EDITABLE.map(({ key }) => ({ key, value: values![key] ?? '' })),
+      });
       setSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -89,17 +102,35 @@ export function Settings(): JSX.Element {
             hint={
               key === 'defaulter_threshold'
                 ? 'How many overdue installments before an account counts as a defaulter.'
-                : undefined
+                : key === 'backup_folder'
+                  ? 'Must already exist. Use Choose Folder to avoid a typo becoming a new, empty folder.'
+                  : undefined
             }
           >
-            <input
-              aria-label={label}
-              value={values[key]}
-              onChange={(e) => {
-                setValues({ ...values, [key]: e.target.value });
-                setSaved(false);
-              }}
-            />
+            {key === 'backup_folder' ? (
+              <div className="input-with-button">
+                <input
+                  aria-label={label}
+                  value={values[key]}
+                  onChange={(e) => {
+                    setValues({ ...values, [key]: e.target.value });
+                    setSaved(false);
+                  }}
+                />
+                <button type="button" onClick={() => void pickBackupFolder()}>
+                  Choose Folder…
+                </button>
+              </div>
+            ) : (
+              <input
+                aria-label={label}
+                value={values[key]}
+                onChange={(e) => {
+                  setValues({ ...values, [key]: e.target.value });
+                  setSaved(false);
+                }}
+              />
+            )}
           </Field>
         ))}
 

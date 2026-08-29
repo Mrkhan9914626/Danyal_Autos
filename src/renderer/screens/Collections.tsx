@@ -7,16 +7,23 @@ import { DateInput } from '../components/DateInput';
 import type { CollectionRow, CollectionBucket } from '../../main/domain/collections';
 import type { CallOutcome } from '../../main/repositories/collectionCalls';
 import type { PaymentMethod } from '../../main/domain/types';
+import { todayLocal } from '../today';
 
-const BUCKET_HEADINGS: { bucket: CollectionBucket; heading: string }[] = [
-  { bucket: 'defaulter', heading: 'Defaulters' },
-  { bucket: 'overdue', heading: 'Overdue' },
+const BUCKET_SECTIONS: {
+  bucket: CollectionBucket;
+  heading: string;
+  label: string;
+  pillClass: string;
+}[] = [
+  { bucket: 'defaulter', heading: 'Defaulters', label: 'Defaulter', pillClass: 'pill-overdue' },
+  { bucket: 'overdue', heading: 'Overdue', label: 'Overdue', pillClass: 'pill-partial' },
+  { bucket: 'extended', heading: 'Extended', label: 'Extended', pillClass: 'pill-due' },
 ];
 
 type Dialog = 'call' | 'extend' | 'dismiss' | 'pay';
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocal();
 }
 
 export function Collections({
@@ -26,6 +33,7 @@ export function Collections({
 }): JSX.Element {
   const [rows, setRows] = useState<CollectionRow[]>([]);
   const [showDismissed, setShowDismissed] = useState(false);
+  const [showExtended, setShowExtended] = useState(false);
   const [open, setOpen] = useState<{ saleId: number; dialog: Dialog } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,14 +82,17 @@ export function Collections({
   }
 
   const visible = rows.filter(
-    (row) => row.bucket !== 'dueSoon' && (showDismissed || !row.isDismissed),
+    (row) =>
+      row.bucket !== 'dueSoon' &&
+      (showExtended || row.bucket !== 'extended') &&
+      (showDismissed || !row.isDismissed),
   );
 
   return (
     <>
       <h2>Alerts</h2>
 
-      <div className="panel">
+      <div className="panel collection-filters">
         <label className="inline">
           <input
             type="checkbox"
@@ -91,6 +102,15 @@ export function Collections({
           />
           <span>Show dismissed</span>
         </label>
+        <label className="inline">
+          <input
+            type="checkbox"
+            aria-label="Show extended"
+            checked={showExtended}
+            onChange={(e) => setShowExtended(e.target.checked)}
+          />
+          <span>Show extended</span>
+        </label>
       </div>
 
       {visible.length === 0 && (
@@ -99,12 +119,9 @@ export function Collections({
         </div>
       )}
 
-      {BUCKET_HEADINGS.map(({ bucket, heading }) => {
+      {BUCKET_SECTIONS.map(({ bucket, heading, label, pillClass }) => {
         const group = visible.filter((row) => row.bucket === bucket);
         if (group.length === 0) return null;
-
-        const bucketLabel = bucket === 'defaulter' ? 'Defaulter' : 'Overdue';
-        const bucketPillClass = bucket === 'defaulter' ? 'pill-overdue' : 'pill-partial';
 
         return (
           <div className="panel" key={bucket}>
@@ -114,7 +131,7 @@ export function Collections({
                 <div className="collection-card" key={row.saleId}>
                   <div className="collection-card-header">
                     <div className="collection-card-labels">
-                      <span className={`pill ${bucketPillClass}`}>{bucketLabel}</span>
+                      <span className={`pill ${pillClass}`}>{label}</span>
                       <span className="pill pill-due">
                         {row.saleType === 'muddat' ? 'Muddat' : 'Installment'}
                       </span>
@@ -139,7 +156,9 @@ export function Collections({
                       <div className="field-label">Customer</div>
                       <div>
                         {row.customerName}
-                        {row.hasExtension && <span className="pill pill-due"> Extended</span>}
+                        {row.hasExtension && row.bucket !== 'extended' && (
+                          <span className="pill pill-due"> Extended</span>
+                        )}
                         {row.isDismissed && <span className="field-hint"> dismissed</span>}
                       </div>
                     </div>
@@ -309,48 +328,56 @@ export function Collections({
         </div>
       )}
 
-      {open?.dialog === 'extend' && (
-        <div className="panel">
-          <h3>Extend Next Installment</h3>
-          <div className="row">
-            <Field label="New Due Date">
-              <DateInput
-                aria-label="New Due Date"
-                value={newDueDate}
-                onChange={setNewDueDate}
-                placeholder="2026-12-20"
-              />
-            </Field>
-            <Field label="Extension Reason">
-              <input
-                aria-label="Extension Reason"
-                value={extensionReason}
-                onChange={(e) => setExtensionReason(e.target.value)}
-              />
-            </Field>
+      {open?.dialog === 'extend' && (() => {
+        const extendingRow = rows.find((r) => r.saleId === open.saleId);
+        const overdueCount =
+          extendingRow?.account.installments.filter((i) => i.status === 'overdue').length ?? 0;
+
+        return (
+          <div className="panel">
+            <h3>Extend Overdue Installments</h3>
+            <p className="field-hint">
+              {overdueCount > 0
+                ? `${overdueCount} overdue payment${overdueCount === 1 ? '' : 's'} will ` +
+                  'move to the new date. Payments due later keep their own dates.'
+                : 'Nothing is overdue on this account, so the next payment due will move instead.'}
+            </p>
+            <div className="row">
+              <Field label="New Due Date">
+                <DateInput
+                  aria-label="New Due Date"
+                  value={newDueDate}
+                  onChange={setNewDueDate}
+                  placeholder="2026-12-20"
+                />
+              </Field>
+              <Field label="Extension Reason">
+                <input
+                  aria-label="Extension Reason"
+                  value={extensionReason}
+                  onChange={(e) => setExtensionReason(e.target.value)}
+                />
+              </Field>
+            </div>
+            <button
+              className="primary"
+              onClick={() =>
+                void run(() =>
+                  api.extendOverdue({
+                    saleId: open.saleId,
+                    newDueDate,
+                    reason: extensionReason.trim() || null,
+                  }),
+                )
+              }
+            >
+              Save Extension
+            </button>
+            <button onClick={closeDialog}>Cancel</button>
+            {error && <p className="error">{error}</p>}
           </div>
-          <button
-            className="primary"
-            onClick={() => {
-              const row = rows.find((r) => r.saleId === open.saleId)!;
-              // Extensions are per installment, so this moves the oldest unpaid one.
-              const target = row.account.installments.find((i) => i.status !== 'paid');
-              if (!target) return;
-              void run(() =>
-                api.grantExtension({
-                  installmentId: target.id,
-                  newDueDate,
-                  reason: extensionReason.trim() || null,
-                }),
-              );
-            }}
-          >
-            Save Extension
-          </button>
-          <button onClick={closeDialog}>Cancel</button>
-          {error && <p className="error">{error}</p>}
-        </div>
-      )}
+        );
+      })()}
 
       {open?.dialog === 'dismiss' && (
         <div className="panel">

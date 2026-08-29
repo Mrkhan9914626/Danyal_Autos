@@ -9,6 +9,7 @@ function data(overrides: Partial<ReceiptData> = {}): ReceiptData {
     receiptNo: 'R-0042',
     paidAt: '2026-09-05T14:30:00.000Z',
     customerName: 'Ali Raza',
+    saleType: 'installment',
     khataNumber: '1042',
     amount: 8500,
     remainingBaqaya: 92500,
@@ -18,6 +19,15 @@ function data(overrides: Partial<ReceiptData> = {}): ReceiptData {
 }
 
 describe('renderReceiptHtml', () => {
+  it('calls the number a sale number on a cash sale, and drops the baqaya', () => {
+    const html = renderReceiptHtml(data({ saleType: 'cash', khataNumber: 'C-0001', remainingBaqaya: 0 }));
+
+    expect(html).toContain('Sale Number');
+    expect(html).toContain('C-0001');
+    expect(html).not.toContain('Khata Number');
+    expect(html).not.toContain('Baqaya Raqam');
+  });
+
   it('shows the showroom details', () => {
     const html = renderReceiptHtml(data());
     expect(html).toContain('Danyal Motors');

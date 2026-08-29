@@ -4,8 +4,10 @@ import { api } from '../ipc';
 import { Money } from '../components/Money';
 import { Field } from '../components/Field';
 import { DateInput } from '../components/DateInput';
+import { toRupees, formatRupees } from '../../main/domain/money';
 import type { SearchHit } from '../../main/repositories/searchIndex';
 import type { PaymentMethod } from '../../main/domain/types';
+import { todayLocal } from '../today';
 
 interface Confirmation {
   paymentId: number;
@@ -15,6 +17,11 @@ interface Confirmation {
   isComplete: boolean;
 }
 
+interface PendingOverpay {
+  amount: number;
+  outstanding: number;
+}
+
 export function RecordPayment({
   onOpenAccount,
 }: {
@@ -22,28 +29,51 @@ export function RecordPayment({
 }): JSX.Element {
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [selected, setSelected] = useState<SearchHit | null>(null);
+  const [outstanding, setOutstanding] = useState<number | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [notes, setNotes] = useState('');
-  const [paidOn, setPaidOn] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paidOn, setPaidOn] = useState(() => todayLocal());
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState<string | null>(null);
+  const [pendingOverpay, setPendingOverpay] = useState<PendingOverpay | null>(null);
 
   useEffect(() => {
+    setSearchError(null);
     if (!query.trim()) {
       setHits([]);
       return;
     }
-    void api.search({ query }).then((results) =>
-      setHits(results.filter((hit) => hit.saleId !== null)),
-    );
+
+    let cancelled = false;
+    // Wait for a pause in typing before searching, and drop the result if a
+    // newer query has started by the time it comes back — otherwise a slow
+    // answer to an earlier keystroke can overwrite a faster answer to a later one.
+    const timer = setTimeout(() => {
+      // Payable accounts only: a cash sale is settled at the counter and a
+      // cleared khata owes nothing, so neither should be offered to pay against.
+      api
+        .searchPayableAccounts({ query })
+        .then((results) => {
+          if (!cancelled) setHits(results);
+        })
+        .catch((err) => {
+          if (!cancelled) setSearchError(err instanceof Error ? err.message : String(err));
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query]);
 
-  async function record(): Promise<void> {
+  async function submit(parsedAmount: number, confirmOverpayment: boolean): Promise<void> {
     if (!selected?.saleId) return;
 
     setError(null);
@@ -52,13 +82,15 @@ export function RecordPayment({
     try {
       const result = await api.recordPayment({
         saleId: selected.saleId,
-        amount: Number(amount),
+        amount: parsedAmount,
         method,
         notes: notes.trim() || null,
         paidOn,
+        confirmOverpayment,
       });
 
       setPrintError(null);
+      setPendingOverpay(null);
       setConfirmation({
         paymentId: result.paymentId,
         receiptNo: result.receiptNo,
@@ -68,12 +100,43 @@ export function RecordPayment({
       });
       setAmount('');
       setNotes('');
-      setPaidOn(new Date().toISOString().slice(0, 10));
+      setPaidOn(todayLocal());
+      setOutstanding(result.account.outstanding);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }
+  }
+
+  async function record(): Promise<void> {
+    if (!selected?.saleId) return;
+
+    if (!amount.trim()) {
+      setError('Enter the payment amount.');
+      return;
+    }
+    let parsedAmount: number;
+    try {
+      parsedAmount = toRupees(amount);
+    } catch (err) {
+      setError(`Amount — ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (parsedAmount <= 0) {
+      setError('Enter the payment amount.');
+      return;
+    }
+
+    // A typo'd extra digit should not silently become unapplied credit — make
+    // the owner say so out loud before it goes any further.
+    if (outstanding !== null && parsedAmount > outstanding) {
+      setError(null);
+      setPendingOverpay({ amount: parsedAmount, outstanding });
+      return;
+    }
+
+    await submit(parsedAmount, false);
   }
 
   async function printReceipt(paymentId: number): Promise<void> {
@@ -100,10 +163,13 @@ export function RecordPayment({
             onChange={(e) => {
               setQuery(e.target.value);
               setSelected(null);
+              setOutstanding(null);
               setConfirmation(null);
+              setPendingOverpay(null);
             }}
           />
         </Field>
+        {searchError && <p className="error">{searchError}</p>}
 
         {!selected &&
           hits.map((hit) => (
@@ -113,19 +179,38 @@ export function RecordPayment({
               onClick={() => {
                 setSelected(hit);
                 setHits([]);
+                setOutstanding(null);
+                setPendingOverpay(null);
+                if (hit.saleId) {
+                  void api.getAccount({ saleId: hit.saleId }).then((account) => {
+                    setOutstanding(account?.outstanding ?? null);
+                  });
+                }
               }}
             >
               {hit.label}
             </button>
           ))}
 
-        {selected && <p><strong>{selected.label}</strong></p>}
+        {selected && (
+          <p>
+            <strong>{selected.label}</strong>
+            {outstanding !== null && !confirmation && <> — Owes: <Money amount={outstanding} /></>}
+          </p>
+        )}
       </div>
 
       <div className="panel">
         <div className="row">
           <Field label="Amount">
-            <input aria-label="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input
+              aria-label="Amount"
+              value={amount}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                setPendingOverpay(null);
+              }}
+            />
           </Field>
           <Field label="Method">
             <select aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
@@ -144,13 +229,31 @@ export function RecordPayment({
 
         <button
           className="primary"
-          disabled={!selected || saving}
+          disabled={!selected || saving || !!pendingOverpay}
           onClick={() => void record()}
         >
           Record Payment
         </button>
         {error && <p className="error">{error}</p>}
       </div>
+
+      {pendingOverpay && (
+        <div className="panel">
+          <p>
+            {`Rs ${formatRupees(pendingOverpay.amount)} is more than the Rs ${formatRupees(pendingOverpay.outstanding)} still owed on this khata. Rs ${formatRupees(pendingOverpay.amount - pendingOverpay.outstanding)} would be recorded as credit instead of paying off an installment.`}
+          </p>
+          <button
+            className="primary"
+            disabled={saving}
+            onClick={() => void submit(pendingOverpay.amount, true)}
+          >
+            Record Anyway
+          </button>
+          <button className="btn-outline" onClick={() => setPendingOverpay(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
 
       {confirmation && (
         <div className="panel">

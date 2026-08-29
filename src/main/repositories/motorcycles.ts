@@ -132,6 +132,23 @@ export function markMotorcycleSold(db: Db, id: number): void {
   }
 }
 
+/**
+ * Undoes the sale side of a motorcycle when its khata is erased. Without this a
+ * bike would stay 'sold' with no sale behind it — invisible in available stock
+ * and impossible to sell again.
+ */
+export function markMotorcycleAvailable(db: Db, id: number): void {
+  db.prepare(`UPDATE motorcycles SET stock_status = 'available' WHERE id = ?`).run(id);
+}
+
+/**
+ * Assumes the caller has already taken out any sale pointing at this bike —
+ * `foreign_keys` is ON, so a surviving contract would block the delete.
+ */
+export function deleteMotorcycle(db: Db, id: number): void {
+  db.prepare('DELETE FROM motorcycles WHERE id = ?').run(id);
+}
+
 export function setChitStatus(db: Db, id: number, status: ChitStatus): void {
   db.prepare('UPDATE motorcycles SET chit_status = ? WHERE id = ?').run(status, id);
 }

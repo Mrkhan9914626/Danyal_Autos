@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, type Db } from '../db/connection';
@@ -129,5 +129,27 @@ describe('performRestore', () => {
     restored.close();
 
     expect(names).toEqual(['Was Here']);
+  });
+
+  it('leaves the database open and usable when the chosen file is not a usable backup', () => {
+    const bogus = join(destination, 'not-a-backup.zip');
+    mkdirSync(destination, { recursive: true });
+    writeFileSync(bogus, 'not a zip at all');
+
+    expect(() => performRestore(paths, db, bogus)).toThrow('is not a usable backup');
+
+    // The bug this guards against: db.close() ran before the file was
+    // checked, so a bad choice here left the app holding a closed handle
+    // with no way back short of a full restart.
+    expect(db.open).toBe(true);
+    expect(db.prepare('SELECT 1').get()).toEqual({ 1: 1 });
+  });
+
+  it('leaves the database open when the chosen file does not exist', () => {
+    expect(() =>
+      performRestore(paths, db, join(destination, 'nope.zip')),
+    ).toThrow('Backup file not found');
+
+    expect(db.open).toBe(true);
   });
 });

@@ -5,7 +5,7 @@ import { seedDefaultSettings } from '../repositories/settings';
 import { searchIndex } from '../repositories/searchIndex';
 import { createPerson } from '../services/people';
 import { addMotorcycleBatch, listStock, receiveChit } from '../services/stock';
-import { createSale } from '../services/sales';
+import { createSale, receiveCustomerChit } from '../services/sales';
 import { recordPayment, getAccount } from '../services/payments';
 
 let db: Db;
@@ -102,10 +102,11 @@ describe('a full showroom day', () => {
     expect(account.missedCount).toBe(2);
     expect(account.isDefaulter).toBe(true);
 
-    // 6. He clears everything with one payment, plus extra.
+    // 6. He clears everything with one payment, plus extra — confirmed, since
+    // it overshoots the baqaya and would otherwise be refused.
     const final = recordPayment(
       db,
-      { saleId, amount: 15000, method: 'bank', paidAt: '2026-11-26T10:00:00.000Z' },
+      { saleId, amount: 15000, method: 'bank', paidAt: '2026-11-26T10:00:00.000Z', confirmOverpayment: true },
       '2026-11-26',
     );
 
@@ -115,9 +116,12 @@ describe('a full showroom day', () => {
     expect(final.account.isDefaulter).toBe(false);
     expect(final.account.installments.every((i) => i.status === 'paid')).toBe(true);
 
-    // 7. The chit finally arrives for the sold bike.
+    // 7. The chit finally arrives for the sold bike, and Ali is handed his own.
+    expect(final.account.sale.chitReceived).toBe(false);
     receiveChit(db, bikeIds[0]!);
+    receiveCustomerChit(db, saleId);
     expect(listStock(db, { chitStatus: 'pending' })).toHaveLength(2);
+    expect(getAccount(db, saleId, '2026-11-26').sale.chitReceived).toBe(true);
 
     // 8. Every record is findable, and the ledger holds four payments.
     expect(searchIndex(db, '1042')[0]!.saleId).toBe(saleId);

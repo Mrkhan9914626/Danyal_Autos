@@ -51,6 +51,17 @@ export function isOnOrBefore(a: IsoDate, b: IsoDate): boolean {
   return a <= b; // ISO dates sort lexicographically.
 }
 
+/**
+ * The showroom's own calendar day, not UTC's. Pakistan is 5 hours ahead, so
+ * a UTC-based "today" names yesterday for anything done between midnight and
+ * 5am local — the payment date, overdue arithmetic, and Daily Activity's
+ * idea of which day it is all depend on this being right.
+ */
+export function todayLocal(): IsoDate {
+  const d = new Date();
+  return formatIsoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
 export function addDays(from: IsoDate, days: number): IsoDate {
   const { y, m, d } = parseIsoDate(from);
   const shifted = new Date(Date.UTC(y, m - 1, d) + days * 86_400_000);

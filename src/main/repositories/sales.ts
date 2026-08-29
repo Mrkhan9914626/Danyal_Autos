@@ -112,3 +112,11 @@ export function listSales(db: Db): SaleRow[] {
   const rows = db.prepare('SELECT * FROM sales ORDER BY id DESC').all() as RawSale[];
   return rows.map(toSale);
 }
+
+/**
+ * The chit the customer takes away is often handed over days after the sale
+ * itself, so the flag captured at sale time has to stay changeable.
+ */
+export function setChitReceived(db: Db, id: number, received: boolean): void {
+  db.prepare('UPDATE sales SET chit_received = ? WHERE id = ?').run(received ? 1 : 0, id);
+}

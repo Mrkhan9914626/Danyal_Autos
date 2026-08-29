@@ -3,7 +3,14 @@ import { openInMemoryDatabase, type Db } from '../db/connection';
 import { runMigrations } from '../db/migrations';
 import { insertPerson } from './people';
 import { insertMotorcycle } from './motorcycles';
-import { insertSale, findSaleById, findSaleByKhata, listSales, type NewSale } from './sales';
+import {
+  insertSale,
+  findSaleById,
+  findSaleByKhata,
+  listSales,
+  setChitReceived,
+  type NewSale,
+} from './sales';
 import { insertInstallments, listInstallmentsBySale } from './installments';
 
 const NOW = '2026-08-22T10:00:00.000Z';
@@ -61,6 +68,36 @@ describe('sales repository', () => {
   it('stores whether the customer received their chit', () => {
     const id = insertSale(db, sale({ chitReceived: true }), NOW);
     expect(findSaleById(db, id)!.chitReceived).toBe(true);
+  });
+
+  it('marks the chit received on a sale that was made without it', () => {
+    const id = insertSale(db, sale(), NOW);
+
+    setChitReceived(db, id, true);
+
+    expect(findSaleById(db, id)!.chitReceived).toBe(true);
+  });
+
+  it('leaves every other sale alone when one is marked', () => {
+    const first = insertSale(db, sale(), NOW);
+    const secondBike = insertMotorcycle(
+      db,
+      {
+        company: 'Honda',
+        model: 'CD70',
+        engineNo: 'ENG-9',
+        chassisNo: 'CHS-9',
+        costPrice: 150000,
+        salePrice: 185000,
+        acquiredOn: '2026-08-01',
+      },
+      NOW,
+    );
+    const second = insertSale(db, sale({ khataNumber: '1099', motorcycleId: secondBike }), NOW);
+
+    setChitReceived(db, first, true);
+
+    expect(findSaleById(db, second)!.chitReceived).toBe(false);
   });
 
   it('stores a guarantor when given one', () => {

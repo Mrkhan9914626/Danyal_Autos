@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { openInMemoryDatabase, type Db } from '../db/connection';
 import { runMigrations } from '../db/migrations';
-import { indexEntity, searchIndex } from './searchIndex';
+import { indexEntity, searchIndex, saleLabel } from './searchIndex';
 
 let db: Db;
 
@@ -127,5 +127,27 @@ describe('searchIndex', () => {
       });
     }
     expect(searchIndex(db, 'Customer', 5)).toHaveLength(5);
+  });
+});
+
+describe('saleLabel', () => {
+  it('returns the label a sale was indexed under', () => {
+    expect(saleLabel(db, 3)).toBe('Khata 1042 — Ali Raza');
+  });
+
+  it('is null for a sale that was never indexed', () => {
+    expect(saleLabel(db, 99)).toBeNull();
+  });
+
+  it('ignores non-sale rows that share the id', () => {
+    indexEntity(db, {
+      entity: 'payment',
+      entityId: 3,
+      saleId: 3,
+      label: 'Receipt R-0002 — Khata 1042',
+      terms: ['R-0002'],
+    });
+
+    expect(saleLabel(db, 3)).toBe('Khata 1042 — Ali Raza');
   });
 });

@@ -22,22 +22,31 @@ export function Search({
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searched, setSearched] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [customers, setCustomers] = useState<PersonRow[]>([]);
+  const [customersError, setCustomersError] = useState<string | null>(null);
 
   useEffect(() => {
+    setSearchError(null);
     if (!query.trim()) {
       setHits([]);
       setSearched(false);
       return;
     }
-    void api.search({ query }).then((results) => {
-      setHits(results);
-      setSearched(true);
-    });
+    api
+      .search({ query })
+      .then((results) => {
+        setHits(results);
+        setSearched(true);
+      })
+      .catch((err) => setSearchError(err instanceof Error ? err.message : String(err)));
   }, [query]);
 
   useEffect(() => {
-    void api.listPeople().then(setCustomers);
+    api
+      .listPeople()
+      .then(setCustomers)
+      .catch((err) => setCustomersError(err instanceof Error ? err.message : String(err)));
   }, []);
 
   return (
@@ -58,7 +67,13 @@ export function Search({
         </Field>
       </div>
 
-      {searched && (
+      {searchError && (
+        <div className="panel">
+          <p className="error">{searchError}</p>
+        </div>
+      )}
+
+      {searched && !searchError && (
         <div className="panel">
           {hits.map((hit) => (
             <button
@@ -78,6 +93,7 @@ export function Search({
 
       <div className="panel">
         <h3>All Customers</h3>
+        {customersError && <p className="error">{customersError}</p>}
         {customers.map((person) => (
           <button key={person.id} className="hit" onClick={() => onOpenCustomer(person.id)}>
             <div>{person.name}</div>
@@ -88,7 +104,7 @@ export function Search({
             )}
           </button>
         ))}
-        {customers.length === 0 && <p className="empty">No customers yet.</p>}
+        {!customersError && customers.length === 0 && <p className="empty">No customers yet.</p>}
       </div>
     </>
   );
